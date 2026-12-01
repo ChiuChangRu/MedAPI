@@ -2642,10 +2642,8 @@ body.reader-fullscreen .folder-preview {
 .modal .lab-head label.btn, .modal .lab-coa label.btn { display: inline-flex; align-items: center; margin: 0; font-size: 12px; cursor: pointer; }
 
 /* v252 MyLab 移到左欄最下面，字小、顏色淡，提醒數字改成不搶眼的小字 */
-.desktop-mylab { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border); opacity: .75; }
-.desktop-mylab:hover, .desktop-mylab:focus-within { opacity: 1; }
-.desktop-mylab .desktop-side-heading { margin: 2px 12px 0; font-size: 10px; }
-.desktop-mylab .desktop-mylab-link { min-height: 0; padding: 4px 12px; font-size: 12px; font-weight: 400; color: var(--text-muted); background: transparent; }
+.desktop-mylab { margin: 2px 0 0; }
+.desktop-mylab .desktop-mylab-link { min-height: 0; padding: 7px 12px; font-size: 14px; font-weight: 600; color: var(--text); background: transparent; }
 .desktop-mylab .lab-side-badge { min-width: 0; padding: 0 5px; background: transparent; color: #b45309; font-size: 11px; font-weight: 600; }
 
 /* v254 實體關聯圖 */
@@ -2715,3 +2713,11 @@ body.reader-fullscreen .folder-preview {
 /* v258 用於實驗標籤、匯出 */
 .lab-tag { display: inline-block; padding: 1px 8px; margin: 1px 2px 1px 0; border-radius: 6px; background: #e0f2fe; color: #075985; font-size: 12px; white-space: nowrap; }
 .lab-toolbar #lab-exp { max-width: 230px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: #fff; font-size: 13px; }
+
+/* v259 工具箱 */
+.overlay.toolbox-overlay { padding: 12px; }
+.toolbox-modal { width: min(760px, 100%); max-width: 100%; }
+.toolbox-list { margin-top: 14px; }
+.toolbox-list .toolbar-link-card { flex: 1 1 280px; }
+.toolbox-open-home { font: inherit; cursor: pointer; text-align: left; }
+@media (max-width: 640px) { .overlay.toolbox-overlay { padding: 0; } }

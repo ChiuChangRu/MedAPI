@@ -166,7 +166,8 @@ test("app.js：搜尋啟動／清除要同時控制 home-main-top 與 home-main-
 
 test("開發工具：加速老化計算器連到同站的 aging.html，頁面存在且有回首頁連結", async () => {
   const html = await read("../fieldlog/public/index.html");
-  const tools = html.match(/id="tools-panel"[\s\S]*?<\/section>/)[0];
+  // v259：開發工具的卡片搬進「工具箱」視窗
+  const tools = html.match(/id="toolbox-overlay"[\s\S]*?<!-- v250 MyLab／藥品櫃 -->/)[0];
   assert.match(tools, /href="aging\.html"/);
   assert.match(tools, /加速老化計算器/);
   const page = await read("../fieldlog/public/aging.html");
