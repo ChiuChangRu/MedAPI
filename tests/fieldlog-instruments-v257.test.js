@@ -137,7 +137,9 @@ test("API：新增（自動編號）、重複編號 409、修改留紀錄、只�
 test("提醒天數可調；AI（MCP）只能讀、不能新增或修改；藥品櫃不受影響", async () => {
   resetSchemaCacheForTests();
   const db = d1(); const env = { DB: db, FILES: fakeR2() };
-  await call(env, "POST", "/lab/instruments", { name_zh: "天平", next_calibration_date: "2026-12-31" });
+  // 日期必須相對於「今天」算，寫死日期會隨時間過去而失敗
+  const in40 = new Date(Date.now() + 8 * 3600e3 + 40 * 86400e3).toISOString().slice(0, 10);
+  await call(env, "POST", "/lab/instruments", { name_zh: "天平", next_calibration_date: in40 });
   assert.equal((await call(env, "GET", "/lab/instruments")).body.instruments[0].status.state, "ok", "40 天後、預設提醒 30 天");
   assert.equal((await call(env, "PUT", "/lab/instruments/settings", { warn_days: 60 })).status, 200);
   assert.equal((await call(env, "GET", "/lab/instruments")).body.instruments[0].status.state, "soon");

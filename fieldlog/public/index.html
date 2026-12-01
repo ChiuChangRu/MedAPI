@@ -11,8 +11,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="apple-mobile-web-app-title" content="MyWiki" />
-<link rel="stylesheet" href="style.css?v=258" />
-<link rel="stylesheet" href="home.css?v=258" />
+<link rel="stylesheet" href="style.css?v=259" />
+<link rel="stylesheet" href="home.css?v=259" />
 <!-- Quill 只在編輯記事時才需要；非阻塞載入，避免外部 CDN 讓首頁卡在 3%。 -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.snow.css"
       media="print" onload="this.media='all'" />
@@ -27,17 +27,18 @@
             aria-label="收合資料夾側欄" aria-controls="desktop-explorer-nav"
             aria-expanded="true" title="收合左欄">◀</button>
   </div>
+  <!-- v259 側欄最上面：藥品櫃、儀器設備、工具箱 -->
+  <div class="desktop-mylab desktop-top-tools">
+    <button class="desktop-shortcut desktop-mylab-link" id="desktop-lab-reagents" type="button"><span>藥品櫃</span><span class="lab-side-badge" id="lab-alert-badge" hidden></span></button>
+    <button class="desktop-shortcut desktop-mylab-link" id="desktop-lab-instruments" type="button"><span>儀器設備</span><span class="lab-side-badge" id="inst-alert-badge" hidden></span></button>
+    <button class="desktop-shortcut desktop-mylab-link" id="desktop-toolbox" type="button"><span>工具箱</span></button>
+  </div>
+  <div class="desktop-nav-divider"></div>
   <button class="desktop-shortcut active" id="desktop-pending" type="button"><span class="side-dot" aria-hidden="true"></span><span>待分類</span></button>
   <div class="desktop-nav-divider"></div>
   <div class="desktop-folder-tree" id="desktop-folder-tree"></div>
   <button class="desktop-shortcut desktop-new-folder" id="desktop-new-folder" type="button">＋ <span>新增資料夾</span></button>
   <div class="desktop-nav-spacer"></div>
-  <!-- v252 MyLab：放在左欄最下面、低調顯示（使用者要求不要太顯眼） -->
-  <div class="desktop-mylab">
-    <p class="desktop-side-heading">MyLab</p>
-    <button class="desktop-shortcut desktop-mylab-link" id="desktop-lab-reagents" type="button"><span>藥品櫃</span><span class="lab-side-badge" id="lab-alert-badge" hidden></span></button>
-    <button class="desktop-shortcut desktop-mylab-link" id="desktop-lab-instruments" type="button"><span>儀器設備</span><span class="lab-side-badge" id="inst-alert-badge" hidden></span></button>
-  </div>
   <!-- 拖曳調整側欄寬度，見 app.js 的 initDesktopSidebarResize() -->
   <div class="desktop-explorer-resize" id="desktop-explorer-resize" role="separator" aria-orientation="vertical" aria-label="調整側欄寬度" tabindex="0"></div>
 </aside>
@@ -84,7 +85,7 @@
       <nav class="masthead-actions" aria-label="其他頁面">
         <button class="head-link layout-edit-btn" id="btn-layout-edit" type="button" title="拖曳調整首頁區塊、切換一欄／兩欄（僅桌機）">編輯版面</button>
         <button class="head-link" id="btn-deleted-items" type="button">已刪除項目</button>
-        <a class="head-link" href="help.html?v=258">使用說明</a>
+        <a class="head-link" href="help.html?v=259">使用說明</a>
         <span id="app-version" class="app-version"></span>
       </nav>
     </header>
@@ -288,19 +289,6 @@
         </details>
       </section>
 
-      <section class="home-section home-links-section" id="links-panel" aria-labelledby="links-title">
-        <div class="home-section-head">
-          <h2 class="home-section-title" id="links-title">常用網頁</h2>
-          <button type="button" class="btn small" id="links-manage" aria-pressed="false">管理</button>
-        </div>
-        <div id="links-list" class="toolbar-link-list links-list"><p class="sub">讀取中…</p></div>
-        <div class="widget-form links-form" id="links-form" hidden>
-          <input id="link-name" type="text" placeholder="名稱（可不填）" maxlength="60" />
-          <input id="link-url" type="url" placeholder="https://…" />
-          <button type="button" class="btn small primary" id="link-add">新增</button>
-        </div>
-      </section>
-
       <section class="home-section home-toolbar-files">
         <h2 class="home-section-title">Wiki 檔案</h2>
         <!-- 2026-08-09：卡片模式拿掉了（跟清單模式完全同一組資料、只是換個排版，
@@ -316,40 +304,12 @@
 
       <!-- 第四列：開發工具 -->
       <section class="home-section home-tools-section tinted" id="tools-panel">
-        <h2 class="home-section-title">開發工具</h2>
+        <h2 class="home-section-title">工具箱</h2>
         <div class="toolbar-link-list">
-          <a class="toolbar-link-card" href="patrol.html">
-            <span class="toolbar-link-icon" aria-hidden="true"><svg class="ln-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V11l5 3v-3l5 3v-3l5 3V5h3v15z"/><path d="M3 20h18"/></svg></span>
-            <span class="toolbar-link-text"><strong>巡廠整理</strong></span>
-          </a>
-          <a class="toolbar-link-card" href="https://medtec-2026.gogoyankee.workers.dev/" target="_blank" rel="noopener">
-            <span class="toolbar-link-icon" aria-hidden="true"><svg class="ln-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 3h5M10.5 3v6l-5.5 9.5A1.7 1.7 0 0 0 6.5 21h11a1.7 1.7 0 0 0 1.5-2.5L13.5 9V3"/><path d="M7.5 15h9"/></svg></span>
-            <span class="toolbar-link-text"><strong>MedTec 2026</strong></span>
-          </a>
-          <a class="toolbar-link-card" href="https://chiuchangru.github.io/DMAIC/" target="_blank" rel="noopener">
-            <span class="toolbar-link-icon" aria-hidden="true"><svg class="ln-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16"/><path d="M6 16l4-5 3 3 5-7"/><circle cx="18" cy="7" r="1.2"/></svg></span>
-            <span class="toolbar-link-text"><strong>DMAIC</strong></span>
-          </a>
-          <!-- claude.ai 上的 Artifact：要登入 claude.ai 才打得開，AI 用的是開啟者自己的 claude.ai 額度 -->
-          <a class="toolbar-link-card" href="https://claude.ai/artifact/3jLxswUNecKJTLez6QCFSh" target="_blank" rel="noopener">
-            <span class="toolbar-link-icon" aria-hidden="true"><svg class="ln-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><rect x="8" y="6" width="8" height="3"/><path d="M8.5 13h.01M12 13h.01M15.5 13h.01M8.5 17h.01M12 17h.01M15.5 17h.01"/></svg></span>
-            <span class="toolbar-link-text"><strong>品質統計工作台</strong></span>
-          </a>
-          <!-- Elsevier 的 AI 文獻工具，需要自己的 ScienceDirect／機構帳號 -->
-          <a class="toolbar-link-card" href="https://www.sciencedirect.com/leapspace" target="_blank" rel="noopener">
-            <span class="toolbar-link-icon" aria-hidden="true"><svg class="ln-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3l4 2-3 6-4-2z"/><path d="M8 10l-2 4"/><path d="M14 18a5 5 0 0 0-3-8.5"/><path d="M4 21h14"/><path d="M10 21v-3"/></svg></span>
-            <span class="toolbar-link-text"><strong>Leapspace</strong></span>
-          </a>
-          <!-- PM 工具：專案前置任務與合理時程；資料存在「PM工具」資料夾（需 PIN），頁面本身不含專案資料 -->
-          <a class="toolbar-link-card" href="pm.html">
-            <span class="toolbar-link-icon" aria-hidden="true"><svg class="ln-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 5v15h16V5"/><path d="M7 9h6M9 13h8M7 17h5"/></svg></span>
-            <span class="toolbar-link-text"><strong>PM 工具</strong></span>
-          </a>
-          <!-- 加速老化計算器：ASTM F1980／ISO 11607-1 效期換算、排程、溫度紀錄核算；純前端，資料只存在瀏覽器 -->
-          <a class="toolbar-link-card" href="aging.html">
-            <span class="toolbar-link-icon" aria-hidden="true"><svg class="ln-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4a2 2 0 0 1 4 0v10.5a4 4 0 1 1-4 0z"/><path d="M12 9v8"/><path d="M17 5h3M17 9h3"/></svg></span>
-            <span class="toolbar-link-text"><strong>加速老化計算器</strong></span>
-          </a>
+          <button type="button" class="toolbar-link-card toolbox-open-home" id="toolbox-open-home">
+            <span class="toolbar-link-icon" aria-hidden="true">🧰</span>
+            <span class="toolbar-link-text"><strong>打開工具箱</strong><small>開發的工具都收在這裡</small></span>
+          </button>
         </div>
               <!-- v229 錄音轉文字的專業詞彙：給 Whisper 的提示，讓專業詞比較不會被聽成同音字（只影響之後的新錄音） -->
         <details class="transcribe-glossary" id="transcribe-glossary">
@@ -638,7 +598,6 @@
     <div class="url-import-link-only">
       <label for="url-import-note">備註（可不填）</label>
       <input id="url-import-note" type="text" maxlength="300" placeholder="例如：查 ISO 版次用、帳號問品保" />
-      <label class="url-import-star"><input type="checkbox" id="url-import-star"> ⭐ 加到常用（首頁「常用網頁」）</label>
     </div>
     <p class="sub" id="url-import-hint"></p>
     <p class="url-import-status" id="url-import-status" role="status" aria-live="polite"></p>
@@ -852,6 +811,55 @@
   </div>
 </div>
 
+<!-- v259 工具箱：開發的工具集中在這裡（側欄最上面、手機從首頁進） -->
+<div class="overlay toolbox-overlay" id="toolbox-overlay" aria-hidden="true">
+  <div class="modal toolbox-modal" role="dialog" aria-modal="true" aria-labelledby="toolbox-title">
+    <div class="lab-head">
+      <h2 id="toolbox-title">🧰 工具箱</h2>
+      <button class="btn small" id="toolbox-close" type="button">關閉</button>
+    </div>
+    <div class="toolbar-link-list toolbox-list">
+          <a class="toolbar-link-card" href="patrol.html">
+            <span class="toolbar-link-icon" aria-hidden="true"><svg class="ln-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V11l5 3v-3l5 3v-3l5 3V5h3v15z"/><path d="M3 20h18"/></svg></span>
+            <span class="toolbar-link-text"><strong>巡廠整理</strong></span>
+          </a>
+          <a class="toolbar-link-card" href="https://medtec-2026.gogoyankee.workers.dev/" target="_blank" rel="noopener">
+            <span class="toolbar-link-icon" aria-hidden="true"><svg class="ln-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 3h5M10.5 3v6l-5.5 9.5A1.7 1.7 0 0 0 6.5 21h11a1.7 1.7 0 0 0 1.5-2.5L13.5 9V3"/><path d="M7.5 15h9"/></svg></span>
+            <span class="toolbar-link-text"><strong>MedTec 2026</strong></span>
+          </a>
+          <a class="toolbar-link-card" href="https://chiuchangru.github.io/DMAIC/" target="_blank" rel="noopener">
+            <span class="toolbar-link-icon" aria-hidden="true"><svg class="ln-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16"/><path d="M6 16l4-5 3 3 5-7"/><circle cx="18" cy="7" r="1.2"/></svg></span>
+            <span class="toolbar-link-text"><strong>DMAIC</strong></span>
+          </a>
+          <!-- claude.ai 上的 Artifact：要登入 claude.ai 才打得開，AI 用的是開啟者自己的 claude.ai 額度 -->
+          <a class="toolbar-link-card" href="https://claude.ai/artifact/3jLxswUNecKJTLez6QCFSh" target="_blank" rel="noopener">
+            <span class="toolbar-link-icon" aria-hidden="true"><svg class="ln-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><rect x="8" y="6" width="8" height="3"/><path d="M8.5 13h.01M12 13h.01M15.5 13h.01M8.5 17h.01M12 17h.01M15.5 17h.01"/></svg></span>
+            <span class="toolbar-link-text"><strong>品質統計工作台</strong><small>PDCA 品質輔助：SPC、MSA、DOE、田口、魚骨圖</small></span>
+          </a>
+          <!-- Elsevier 的 AI 文獻工具，需要自己的 ScienceDirect／機構帳號 -->
+          <a class="toolbar-link-card" href="https://www.sciencedirect.com/leapspace" target="_blank" rel="noopener">
+            <span class="toolbar-link-icon" aria-hidden="true"><svg class="ln-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3l4 2-3 6-4-2z"/><path d="M8 10l-2 4"/><path d="M14 18a5 5 0 0 0-3-8.5"/><path d="M4 21h14"/><path d="M10 21v-3"/></svg></span>
+            <span class="toolbar-link-text"><strong>Leapspace</strong><small>Elsevier AI 文獻工具（需自己的帳號）</small></span>
+          </a>
+          <!-- PM 工具：專案前置任務與合理時程；資料存在「PM工具」資料夾（需 PIN），頁面本身不含專案資料 -->
+          <a class="toolbar-link-card" href="pm.html">
+            <span class="toolbar-link-icon" aria-hidden="true"><svg class="ln-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 5v15h16V5"/><path d="M7 9h6M9 13h8M7 17h5"/></svg></span>
+            <span class="toolbar-link-text"><strong>PM 工具</strong><small>專案前置任務與合理時程</small></span>
+          </a>
+          <!-- 加速老化計算器：ASTM F1980／ISO 11607-1 效期換算、排程、溫度紀錄核算；純前端，資料只存在瀏覽器 -->
+          <a class="toolbar-link-card" href="aging.html">
+            <span class="toolbar-link-icon" aria-hidden="true"><svg class="ln-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4a2 2 0 0 1 4 0v10.5a4 4 0 1 1-4 0z"/><path d="M12 9v8"/><path d="M17 5h3M17 9h3"/></svg></span>
+            <span class="toolbar-link-text"><strong>加速老化計算器</strong><small>ASTM F1980／ISO 11607-1 效期換算與排程</small></span>
+          </a>
+          <!-- 專案管理：Claude 上的頁面（甘特圖、人力、成本），要登入 claude.ai 才打得開 -->
+          <a class="toolbar-link-card" href="https://claude.ai/artifact/Lbp5njXW5xKBCsQBMD2txw" target="_blank" rel="noopener">
+            <span class="toolbar-link-icon" aria-hidden="true"><svg class="ln-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M7 12h12M4 18h8"/></svg></span>
+            <span class="toolbar-link-text"><strong>專案管理</strong><small>甘特圖、人力、成本（需登入 claude.ai）</small></span>
+          </a>
+    </div>
+  </div>
+</div>
+
 <!-- v250 MyLab／藥品櫃 -->
 <div class="overlay lab-overlay" id="lab-overlay" aria-hidden="true">
   <div class="modal lab-modal" role="dialog" aria-modal="true" aria-labelledby="lab-title">
@@ -904,10 +912,10 @@
 <div class="toast" id="toast"></div>
 
 <!-- PDF 塗鴉：獨立檔案（會動態載入 pdf-lib），載入後掛上 window.fieldlogOpenPdfEditor -->
-<script src="pdf-editor.js?v=258"></script>
+<script src="pdf-editor.js?v=259"></script>
 <!-- 富文字記事編輯框：獨立檔案，封裝 Quill 初始化/取值/插圖，載入後掛上
      window.fieldlogRichEditor -->
-<script src="richtext-editor.js?v=258"></script>
+<script src="richtext-editor.js?v=259"></script>
 <!-- 首頁程式必須先啟動；PDF.js 與 Quill 是選用功能，CDN 無回應也不能擋住登入。 -->
 <dialog id="inspector-unsaved" class="inspector-dialog" aria-labelledby="inspector-unsaved-title" aria-describedby="inspector-unsaved-message">
   <h2 id="inspector-unsaved-title">尚有未儲存修改</h2>
@@ -918,16 +926,17 @@
     <button type="button" class="btn primary" id="inspector-unsaved-save">儲存並繼續</button>
   </div>
 </dialog>
-<script src="file-selection.js?v=258"></script>
-<script src="inspector.js?v=258"></script>
+<script src="file-selection.js?v=259"></script>
+<script src="inspector.js?v=259"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="app.js?v=258"></script>
-<script src="graph3d.js?v=258"></script>
-<script src="graph-view.js?v=258"></script>
-<script src="entity-graph.js?v=258"></script>
-<script src="lab-export.js?v=258"></script>
-<script src="lab.js?v=258"></script>
-<script src="instruments.js?v=258"></script>
+<script src="app.js?v=259"></script>
+<script src="graph3d.js?v=259"></script>
+<script src="graph-view.js?v=259"></script>
+<script src="entity-graph.js?v=259"></script>
+<script src="lab-export.js?v=259"></script>
+<script src="lab.js?v=259"></script>
+<script src="instruments.js?v=259"></script>
+<script src="toolbox.js?v=259"></script>
 <script async src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
 <script async src="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.js"></script>
 </body>

@@ -119,9 +119,9 @@ test("Worker：日曆設定不回傳私人網址、抓取失敗給中文訊息�
   assert.equal((await call(env, "/widgets/links")).body.links[0].name, "Leapspace");
 });
 
-test("四個小工具在首頁、可參與桌機排版", async () => {
+test("三個小工具在首頁、可參與桌機排版（v259 起不再有「常用網頁」）", async () => {
   const [html, app, worker] = await Promise.all([read("../fieldlog/public/index.html"), read("../fieldlog/public/app.js"), read("../fieldlog/src/worker.js")]);
-  for (const id of ["sketch-panel", "calendar-panel", "feeds-panel", "links-panel"]) {
+  for (const id of ["sketch-panel", "calendar-panel", "feeds-panel"]) {
     assert.match(html, new RegExp(`id="${id}"`));
     assert.match(app, new RegExp(`"${id}"`));
     assert.match(worker, new RegExp(`"${id}"`));

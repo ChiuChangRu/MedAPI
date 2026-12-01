@@ -234,5 +234,5 @@ test("v232 加入連結時先檢查是不是 PDF，不是才存成連結", async
   assert.match(helper, /pdf_only: true/);
   assert.ok(helper.indexOf("/import-url") < helper.indexOf('api("/links"'), "先試 PDF 再存連結");
   assert.match(app, /await addLinkOrDownloadPdf\(\{\s*url, title: name, note:/);
-  assert.match(app, /await addLinkOrDownloadPdf\(\{ url, title: name, starred: true \}\)/);
+  // v259：首頁「常用網頁」已移除，不再有「新增常用網頁」那一處呼叫
 });

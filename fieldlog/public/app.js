@@ -8,7 +8,7 @@ const $ = (id) => document.getElementById(id);
 // 為什麼需要：曾經發生「Cloudflare 部署確認是最新版，但瀏覽器跑的是快取住的舊
 // app.js」，而畫面上完全看不出版本，只能靠反覆試誤。現在啟動時會跟伺服器對版，
 // 不一致就直接在畫面上講，並給一顆按鈕清掉 service worker 與快取。
-const APP_VERSION = "258";
+const APP_VERSION = "259";
 
 // 工作分類是虛擬顯示層；分類內仍採四層知識架構，既有 parent_id 不需改動。
 const MAX_FOLDER_DEPTH = 4;
@@ -1852,7 +1852,7 @@ function inboxStickyHtml(e) {
 // 手機（窄於 HOME_LAYOUT_MIN_WIDTH）完全不套用，維持 index.html 原本的單欄順序。
 // v214 起除了頁首，所有區塊（含「輸入與草稿」「檢索」）都可以移動。
 const HOME_LAYOUT_SECTIONS = ["search-panel", "todo-panel", "recent-folders-panel", "inbox-panel", "news-panel",
-  "sketch-panel", "calendar-panel", "feeds-panel", "links-panel", "tools-panel", "usage-details"];
+  "sketch-panel", "calendar-panel", "feeds-panel", "tools-panel", "usage-details"];
 const HOME_LAYOUT_TOP_DEFAULT = ["search-panel"];   // v218 輸入與草稿移進頁首，不再參與排版
 const HOME_LAYOUT_DEFAULT = { columns: 1, left: [...HOME_LAYOUT_SECTIONS], right: [] };
 const HOME_LAYOUT_MIN_WIDTH = 1000;
@@ -1897,7 +1897,7 @@ function applyHomeLayout() {
       if (top && search) top.after(search);
       if (search && results) search.after(results);
       const wiki = host.querySelector(".home-toolbar-files");
-      const order = ["todo-panel", "recent-folders-panel", "inbox-panel", "news-panel", "sketch-panel", "calendar-panel", "feeds-panel", "links-panel"];
+      const order = ["todo-panel", "recent-folders-panel", "inbox-panel", "news-panel", "sketch-panel", "calendar-panel", "feeds-panel"];
       for (const id of order) { const el = $(id); if (el) host.insertBefore(el, wiki || null); }
       for (const id of ["tools-panel", "usage-details"]) { const el = $(id); if (el) host.appendChild(el); }
       cols.remove();
@@ -2221,41 +2221,6 @@ async function saveFeeds(list) {
   } catch (err) { showToast("訂閱儲存失敗：" + err.message); }
 }
 
-// v231 首頁「常用網頁」：列出打星號的連結記事（連結本身放在各主題資料夾）。
-// 管理模式可取消星號；新增的連結先放進待分類並打星號，之後再分類到主題資料夾。
-let LINKS = [];
-let LINKS_MANAGING = false;
-function renderLinks() {
-  const wrap = $("links-list");
-  if (!LINKS.length) {
-    wrap.innerHTML = `<p class="sub">還沒有常用網頁。在資料夾裡用「網址／連結」加入連結並打 ⭐，或按右上角「管理」直接新增。</p>`;
-    return;
-  }
-  wrap.innerHTML = LINKS.map((l) => {
-    let host = "";
-    try { host = new URL(l.url).hostname.replace(/^www\./, ""); } catch { host = ""; }
-    return `<div class="link-item${LINKS_MANAGING ? " managing" : ""}">
-      <a class="toolbar-link-card" href="${esc(l.url)}" target="_blank" rel="noopener" title="${esc(l.url)}">
-        <span class="link-mark" aria-hidden="true">${esc((l.title || "?").slice(0, 1))}</span>
-        <span class="toolbar-link-text"><strong>${esc(l.title)}</strong><small>${esc(l.folder_name ? `${l.folder_name}｜${host}` : host)}</small></span>
-      </a>
-      ${LINKS_MANAGING ? `<span class="link-tools"><button type="button" class="btn small" data-unstar="${l.id}">取消常用</button>${l.folder_id ? `<button type="button" class="btn small" data-open-folder="${l.folder_id}">到資料夾</button>` : ""}</span>` : ""}
-    </div>`;
-  }).join("");
-  wrap.querySelectorAll("[data-unstar]").forEach((b) => b.onclick = async () => {
-    b.disabled = true;
-    try { await api(`/links/${b.dataset.unstar}/star`, { method: "PUT", body: JSON.stringify({ starred: false }) }); await loadLinksWidget(); }
-    catch (err) { b.disabled = false; showToast("設定失敗：" + err.message); }
-  });
-  wrap.querySelectorAll("[data-open-folder]").forEach((b) => b.onclick = () => openFolder(Number(b.dataset.openFolder)));
-}
-
-async function loadLinksWidget() {
-  try { LINKS = (await api("/links/starred")).links || []; }
-  catch (err) { $("links-list").innerHTML = `<p class="sub">常用網頁載入失敗：${esc(err.message)}</p>`; return; }
-  renderLinks();
-}
-
 // 首頁待辦清單（v217）：整份存在 settings 的 widgets.todos。同一個 group
 // 的項目排在一起，group 有來源記事時標題可點開那筆記事（例如會議錄音的 AI 彙整）。
 let TODOS = [];
@@ -2509,32 +2474,8 @@ function initHomeWidgets() {
       await saveFeeds([...current, url]);
     };
   }
-  if ($("links-manage")) {
-    $("links-manage").onclick = () => {
-      LINKS_MANAGING = !LINKS_MANAGING;
-      $("links-manage").setAttribute("aria-pressed", String(LINKS_MANAGING));
-      $("links-manage").textContent = LINKS_MANAGING ? "完成" : "管理";
-      $("links-form").hidden = !LINKS_MANAGING;
-      renderLinks();
-    };
-    $("link-add").onclick = async () => {
-      const name = $("link-name").value.trim();
-      const url = $("link-url").value.trim();
-      if (!/^https?:\/\//i.test(url)) { showToast("網址需為 http:// 或 https:// 開頭"); return; }
-      try {
-        const result = await addLinkOrDownloadPdf({ url, title: name, starred: true });
-        if (result.kind === "duplicate") throw new Error(result.message);
-        $("link-name").value = ""; $("link-url").value = "";
-        showToast(result.kind === "pdf"
-          ? `這是 PDF，已直接下載到待分類：${result.filename}`
-          : "已加入常用，連結先放在待分類，可再分類到主題資料夾");
-        await Promise.all([loadLinksWidget(), loadRecent()]);
-      } catch (err) { showToast("新增失敗：" + err.message); }
-    };
-  }
   loadCalendarWidget().catch(() => {});
   loadFeedsWidget().catch(() => {});
-  loadLinksWidget().catch(() => {});
   if ($("todo-form")) {
     $("todo-form").onsubmit = (ev) => {
       ev.preventDefault();
@@ -2797,13 +2738,10 @@ function entryRowHtml(e, { showRecency = false, explorer = false } = {}) {
   const titleHtml = e.link_url
     ? `<a class="entry-title entry-link" href="${esc(e.link_url)}" target="_blank" rel="noopener" title="${esc(e.link_url)}">${esc(e.title || linkHost || "連結")}</a><span class="entry-link-host">${esc(linkHost)}</span>`
     : `<span class="entry-title" title="${esc(e.title || "")}">${explorer && e.title ? explorerNameHtml(e.title) : esc(e.title || "（未命名）")}</span>`;
-  const star = e.link_url
-    ? `<button class="entry-star${Number(e.link_starred) ? " on" : ""}" type="button" data-star="${e.id}" aria-pressed="${Number(e.link_starred) ? "true" : "false"}" title="${Number(e.link_starred) ? "從首頁「常用網頁」移除" : "加到首頁「常用網頁」"}">${Number(e.link_starred) ? "★" : "☆"}</button>`
-    : "";
   return `<div class="entry-row${explorer ? " explorer-item" : ""}${e.link_url ? " is-link" : ""}" data-id="${e.id}" data-folder-id="${e.folder_id ?? ""}">
     <button class="entry-drag" draggable="true" type="button" aria-label="拖曳${esc(e.title || "未命名記事")}">⠿</button>
     ${explorer ? `<span class="explorer-icon" aria-hidden="true">${entryIconFor(e)}</span>` : ""}
-    <span class="entry-main">${titleHtml}${star}
+    <span class="entry-main">${titleHtml}
       <button class="entry-rename" data-id="${e.id}" type="button" title="重新命名" aria-label="重新命名${esc(e.title || "未命名記事")}"><svg class="ln-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg></button>
     </span>
     <span class="entry-secondary">${location}${aiChip}${filingSuggestion}
@@ -2818,18 +2756,6 @@ function bindEntryRows(wrap) {
   prepareFileSelection(wrap);
   // 連結本身開新分頁，不要同時觸發整列的預覽／開啟
   wrap.querySelectorAll(".entry-link").forEach((a) => a.addEventListener("click", (ev) => ev.stopPropagation()));
-  wrap.querySelectorAll("[data-star]").forEach((b) => b.onclick = async (ev) => {
-    ev.stopPropagation();
-    const on = !b.classList.contains("on");
-    try {
-      await api(`/links/${b.dataset.star}/star`, { method: "PUT", body: JSON.stringify({ starred: on }) });
-      b.classList.toggle("on", on);
-      b.textContent = on ? "★" : "☆";
-      b.setAttribute("aria-pressed", String(on));
-      b.title = on ? "從首頁「常用網頁」移除" : "加到首頁「常用網頁」";
-      loadLinksWidget().catch(() => {});
-    } catch (err) { showToast("設定失敗：" + err.message); }
-  });
   wrap.querySelectorAll(".entry-row").forEach((el) => {
     el.onclick = () => {
       const entryId = Number(el.dataset.id);
@@ -5889,7 +5815,6 @@ function openUrlImport() {
   $("url-import-input").value = "";
   $("url-import-name").value = "";
   $("url-import-note").value = "";
-  $("url-import-star").checked = false;
   // v239：預設改成「完整下載」；用新的設定鍵，舊的「加入連結」偏好不沿用，之後的選擇才會記住
   let mode = "full";
   try { const saved = localStorage.getItem("fieldlog_url_import_mode_v239"); mode = ["full", "link", "pdf"].includes(saved) ? saved : "full"; } catch { mode = "full"; }
@@ -5904,7 +5829,7 @@ function openUrlImport() {
 
 // v232 加入連結時，網址若其實是 PDF 就直接下載存進資料夾（不只存網址）。
 // 伺服器實際讀檔判斷；不是 PDF、需要登入或連不到時回 { pdf: false } 或錯誤，一律改存成連結。
-async function addLinkOrDownloadPdf({ url, title = "", note = "", folderId = null, starred = false }) {
+async function addLinkOrDownloadPdf({ url, title = "", note = "", folderId = null }) {
   const targetFolder = folderId || await stagingFolderId();
   if (targetFolder) {
     try {
@@ -5915,7 +5840,7 @@ async function addLinkOrDownloadPdf({ url, title = "", note = "", folderId = nul
       if (/相同的 PDF 已存在/.test(error.message || "")) return { kind: "duplicate", message: error.message };
     }
   }
-  const link = await api("/links", { method: "POST", body: JSON.stringify({ url, title, note, folder_id: folderId, starred }) });
+  const link = await api("/links", { method: "POST", body: JSON.stringify({ url, title, note, folder_id: folderId }) });
   return { kind: "link", ...link };
 }
 
@@ -5968,13 +5893,12 @@ async function submitUrlImport(event) {
     $("url-import-status").textContent = "檢查網址中…";
     try {
       const result = await addLinkOrDownloadPdf({
-        url, title: name, note: $("url-import-note").value.trim(), folderId, starred: $("url-import-star").checked,
+        url, title: name, note: $("url-import-note").value.trim(), folderId,
       });
       if (result.kind === "duplicate") throw new Error(result.message);
       closeUrlImport();
       if (result.kind === "pdf") showToast(`這是 PDF，已直接下載存入：${result.filename}`);
-      else showToast(`已加入連結：${result.title}${result.starred ? "（已加到常用）" : ""}`);
-      if (result.kind === "link" && result.starred) loadLinksWidget().catch(() => {});
+      else showToast(`已加入連結：${result.title}`);
       if (CURRENT_FOLDER && Number(CURRENT_FOLDER.id) === folderId) await openFolder(folderId);
     } catch (error) {
       $("url-import-status").classList.add("error");

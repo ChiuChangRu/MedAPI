@@ -55,12 +55,10 @@ test("連結：搬移舊清單、加到資料夾、打星號、常用清單與�
   assert.equal((await call("/links/starred")).body.links.length, 1);
 });
 
-test("前端：側欄常用連結已移除；網址對話框有加入連結模式；資料夾連結列有星號", async () => {
+test("前端：側欄常用連結已移除；網址對話框有加入連結模式；（v259 起首頁「常用網頁」與連結列星號已移除，後端 API 保留）", async () => {
   const [html, app] = await Promise.all([read("../fieldlog/public/index.html"), read("../fieldlog/public/app.js")]);
   assert.doesNotMatch(html, /id="desktop-links"/);
   assert.doesNotMatch(app, /renderSidebarLinks/);
   assert.match(html, /name="url-import-mode" value="link"/);
   assert.match(app, /api\("\/links", \{/);
-  assert.match(app, /data-star="\$\{e\.id\}"/);
-  assert.match(app, /api\("\/links\/starred"\)/);
 });
