@@ -163,3 +163,14 @@ test("app.js：搜尋啟動／清除要同時控制 home-main-top 與 home-main-
   assert.match(fn, /\$\("home-main-sections"\)/, "要抓到第三～五列的容器");
   assert.match(fn, /mainSections\.forEach/, "要同時切換兩個容器的 hidden，不能只切一個");
 });
+
+test("開發工具：加速老化計算器連到同站的 aging.html，頁面存在且有回首頁連結", async () => {
+  const html = await read("../fieldlog/public/index.html");
+  const tools = html.match(/id="tools-panel"[\s\S]*?<\/section>/)[0];
+  assert.match(tools, /href="aging\.html"/);
+  assert.match(tools, /加速老化計算器/);
+  const page = await read("../fieldlog/public/aging.html");
+  assert.match(page, /<title>加速老化計算器<\/title>/);
+  assert.match(page, /href="index\.html"/);
+  assert.match(page, /Math\.pow\(q,\(t-trt\)\/10\)/, "AAF = Q10^((T_AA−T_RT)/10)");
+});
