@@ -3,8 +3,8 @@
 // 換 CACHE 名稱＝舊快取全部作廢（activate 時會刪掉名稱不符的）。
 // ASSETS 裡的查詢字串要跟 index.html 上的一致，否則預快取的是另一個 URL、
 // 等於沒快取到（斷網時開不起來，而且不會有任何錯誤提示）。
-const CACHE = "fieldlog-v259-toolbox";
-const ASSETS = ["./", "index.html", "app.js?v=259", "file-selection.js?v=259", "inspector.js?v=259", "graph3d.js?v=259", "graph-view.js?v=259", "entity-graph.js?v=259", "lab-export.js?v=259", "toolbox.js?v=259", "lab.js?v=259", "instruments.js?v=259", "style.css?v=259", "home.css?v=259", "pdf-editor.js?v=259", "richtext-editor.js?v=259", "wiki.html", "help.html?v=259", "patrol.html", "pm.html", "aging.html", "manifest.json", "icons/apple-touch-icon.png", "icons/icon-192.png", "icons/icon-512.png"];
+const CACHE = "fieldlog-v260-toolbox";
+const ASSETS = ["./", "index.html", "app.js?v=260", "file-selection.js?v=260", "inspector.js?v=260", "graph3d.js?v=260", "graph-view.js?v=260", "entity-graph.js?v=260", "lab-export.js?v=260", "toolbox.js?v=260", "lab.js?v=260", "instruments.js?v=260", "style.css?v=260", "home.css?v=260", "pdf-editor.js?v=260", "richtext-editor.js?v=260", "wiki.html", "help.html?v=260", "patrol.html", "pm.html", "aging.html", "manifest.json", "icons/apple-touch-icon.png", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)));

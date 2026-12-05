@@ -2721,3 +2721,15 @@ body.reader-fullscreen .folder-preview {
 .toolbox-list .toolbar-link-card { flex: 1 1 280px; }
 .toolbox-open-home { font: inherit; cursor: pointer; text-align: left; }
 @media (max-width: 640px) { .overlay.toolbox-overlay { padding: 0; } }
+
+/* v260 工具箱：可自訂、可刪除 */
+.toolbox-item { position: relative; flex: 1 1 280px; display: flex; min-width: 0; }
+.toolbox-item .toolbar-link-card { flex: 1 1 auto; min-width: 0; }
+.toolbox-item.managing .toolbar-link-card { padding-right: 44px; }
+.toolbox-del { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); width: 28px; height: 28px; padding: 0; line-height: 1; font-size: 16px; cursor: pointer; }
+.toolbox-form { display: grid; grid-template-columns: 1fr 1.6fr 1.2fr auto auto; gap: 8px; margin-top: 14px; }
+.toolbox-form[hidden] { display: none; }
+.toolbox-form input { min-width: 0; }
+.toolbox-empty { margin: 8px 0 0; }
+.toolbox-mark { flex: none; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 4px; font-size: 12px; font-weight: 700; }
+@media (max-width: 640px) { .toolbox-form { grid-template-columns: 1fr 1fr; } .toolbox-form #toolbox-url, .toolbox-form #toolbox-note { grid-column: 1 / -1; } }
