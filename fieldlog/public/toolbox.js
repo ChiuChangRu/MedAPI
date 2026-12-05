@@ -6,19 +6,32 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   const KEY = "fieldlog_toolbox_v1";
+  // 分類顯示順序；沒有項目的分類不顯示。自訂新增可選這些分類。
+  const CATS = ["專案管理", "品質與統計", "文獻與法規", "檢體針與試驗", "現場與商情", "其他"];
+  // 內建卡片（index.html）依網址歸類；沒列到的歸「其他」
+  const CAT_BY_URL = {
+    "pm.html": "專案管理",
+    "https://claude.ai/artifact/Lbp5njXW5xKBCsQBMD2txw": "專案管理",
+    "https://claude.ai/artifact/3jLxswUNecKJTLez6QCFSh": "品質與統計",
+    "https://chiuchangru.github.io/DMAIC/": "品質與統計",
+    "https://www.sciencedirect.com/leapspace": "文獻與法規",
+    "aging.html": "檢體針與試驗",
+    "patrol.html": "現場與商情",
+    "https://medtec-2026.gogoyankee.workers.dev/": "現場與商情",
+  };
   const EXTRA_DEFAULTS = [
-    { title: "PDCA品質輔助系統", url: "https://chiuchangru.github.io/DMAIC_02/medqs/", note: "GitHub 版，可貼自己的 API key" },
-    { title: "統計觀念圖解", url: "https://chiuchangru.github.io/DMAIC_02/medqs/learn.html", note: "學習園地" },
-    { title: "LitDB", url: "https://chiuchangru.github.io/litdb/", note: "文獻、專利知識庫" },
-    { title: "策略地圖 Wiki", url: "wiki.html", note: "披膜技術條目" },
-    { title: "醫材商情島", url: "https://chiuchangru.github.io/Medtec/island.html", note: "台灣醫療器材商情查詢" },
-    { title: "FDA 510(k) Explorer", url: "https://chiuchangru.github.io/510K/", note: "依器材類型查功能性測試項目" },
-    { title: "ClinicalTrials 查詢", url: "https://chiuchangru.github.io/CT/", note: "醫材臨床試驗" },
-    { title: "檢體針機構動畫總覽", url: "https://claude.ai/artifact/51WF43AbAtQppq5cHhjDgG", note: "需登入 claude.ai" },
-    { title: "檢體針聲響測試", url: "https://chiuchangru.github.io/DMAIC_02/", note: "噪音量測" },
-    { title: "代表型號選定工具", url: "https://claude.ai/artifact/3bXXF83BoiJuKpfpJxHAb1", note: "需登入 claude.ai" },
-    { title: "HD導管流量壓力記錄表", url: "https://claude.ai/artifact/HXMNSL6nMCq9kdAq5ZVjb7", note: "需登入 claude.ai" },
-    { title: "隨身記 AI 助理", url: "https://claude.ai/artifact/SK7EmNhL7HNJyQz8VfQhWn", note: "需登入 claude.ai" },
+    { cat: "品質與統計", title: "PDCA品質輔助系統", url: "https://chiuchangru.github.io/DMAIC_02/medqs/", note: "GitHub 版，可貼自己的 API key" },
+    { cat: "品質與統計", title: "統計觀念圖解", url: "https://chiuchangru.github.io/DMAIC_02/medqs/learn.html", note: "學習園地" },
+    { cat: "文獻與法規", title: "LitDB", url: "https://chiuchangru.github.io/litdb/", note: "文獻、專利知識庫" },
+    { cat: "文獻與法規", title: "策略地圖 Wiki", url: "wiki.html", note: "披膜技術條目" },
+    { cat: "文獻與法規", title: "FDA 510(k) Explorer", url: "https://chiuchangru.github.io/510K/", note: "依器材類型查功能性測試項目" },
+    { cat: "文獻與法規", title: "ClinicalTrials 查詢", url: "https://chiuchangru.github.io/CT/", note: "醫材臨床試驗" },
+    { cat: "檢體針與試驗", title: "檢體針機構動畫總覽", url: "https://claude.ai/artifact/51WF43AbAtQppq5cHhjDgG", note: "需登入 claude.ai" },
+    { cat: "檢體針與試驗", title: "代表型號選定工具", url: "https://claude.ai/artifact/3bXXF83BoiJuKpfpJxHAb1", note: "需登入 claude.ai" },
+    { cat: "檢體針與試驗", title: "檢體針聲響測試", url: "https://chiuchangru.github.io/DMAIC_02/", note: "噪音量測" },
+    { cat: "檢體針與試驗", title: "HD導管流量壓力記錄表", url: "https://claude.ai/artifact/HXMNSL6nMCq9kdAq5ZVjb7", note: "需登入 claude.ai" },
+    { cat: "現場與商情", title: "醫材商情島", url: "https://chiuchangru.github.io/Medtec/island.html", note: "台灣醫療器材商情查詢" },
+    { cat: "其他", title: "隨身記 AI 助理", url: "https://claude.ai/artifact/SK7EmNhL7HNJyQz8VfQhWn", note: "需登入 claude.ai" },
   ];
 
   let ITEMS = [];          // 目前顯示的清單 [{id,title,url,note}]
@@ -49,6 +62,7 @@
         title: a.querySelector("strong")?.textContent.trim() || url,
         url,
         note: a.querySelector("small")?.textContent.trim() || "",
+        cat: CAT_BY_URL[url] || "其他",
       });
     });
     const have = new Set(list.map((x) => x.url));
@@ -66,7 +80,7 @@
       for (const x of arr) {
         const url = cleanUrl(x?.url);
         if (!url) continue;
-        out.push({ id: String(x.id || newId()), title: String(x.title || url).slice(0, 40), url, note: String(x.note || "").slice(0, 60) });
+        out.push({ id: String(x.id || newId()), title: String(x.title || url).slice(0, 40), url, note: String(x.note || "").slice(0, 60), cat: String(x.cat || "其他").slice(0, 20) });
       }
       return out;
     } catch { return builtIn.map((x) => ({ ...x })); }
@@ -84,7 +98,7 @@
       wrap.innerHTML = `<p class="sub toolbox-empty">工具箱是空的。按「管理」新增連結，或按「還原預設」。</p>`;
       return;
     }
-    wrap.innerHTML = ITEMS.map((it) => {
+    const card = (it) => {
       const ext = isExternal(it.url);
       const icon = ICONS.get(it.url) || `<span class="toolbox-mark">${esc((it.title || "?").slice(0, 1))}</span>`;
       return `<div class="toolbox-item${MANAGING ? " managing" : ""}">
@@ -94,6 +108,12 @@
         </a>
         ${MANAGING ? `<button type="button" class="btn small toolbox-del" data-del="${esc(it.id)}" aria-label="刪除 ${esc(it.title)}" title="從工具箱刪除">✕</button>` : ""}
       </div>`;
+    };
+    const order = [...CATS, ...new Set(ITEMS.map((x) => x.cat).filter((c) => !CATS.includes(c)))];
+    wrap.innerHTML = order.map((cat) => {
+      const list = ITEMS.filter((x) => (x.cat || "其他") === cat);
+      if (!list.length) return "";
+      return `<section class="toolbox-group"><h3 class="toolbox-cat">${esc(cat)}<span>${list.length}</span></h3><div class="toolbox-grid">${list.map(card).join("")}</div></section>`;
     }).join("");
   }
 
@@ -132,6 +152,8 @@
   function init() {
     const builtIn = readBuiltIn();
     ITEMS = load(builtIn);
+    const sel = $("toolbox-cat");
+    if (sel) sel.innerHTML = CATS.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
     render();
     $("desktop-toolbox")?.addEventListener("click", open);
     $("toolbox-open-home")?.addEventListener("click", open);
@@ -153,7 +175,7 @@
       if (ITEMS.some((x) => x.url === url)) { toast("這個網址已經在工具箱裡了"); return; }
       let title = $("toolbox-name").value.trim();
       if (!title) { try { title = new URL(url, location.href).hostname.replace(/^www\./, "") || url; } catch { title = url; } }
-      ITEMS.push({ id: newId(), title: title.slice(0, 40), url, note: $("toolbox-note").value.trim().slice(0, 60) });
+      ITEMS.push({ id: newId(), title: title.slice(0, 40), url, note: $("toolbox-note").value.trim().slice(0, 60), cat: $("toolbox-cat")?.value || "其他" });
       if (save()) toast("已加入工具箱");
       $("toolbox-name").value = ""; $("toolbox-url").value = ""; $("toolbox-note").value = "";
       render();

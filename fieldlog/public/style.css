@@ -2722,14 +2722,19 @@ body.reader-fullscreen .folder-preview {
 .toolbox-open-home { font: inherit; cursor: pointer; text-align: left; }
 @media (max-width: 640px) { .overlay.toolbox-overlay { padding: 0; } }
 
-/* v260 工具箱：可自訂、可刪除 */
-.toolbox-item { position: relative; flex: 1 1 280px; display: flex; min-width: 0; }
+/* v260 工具箱：分類、可自訂、可刪除 */
+.toolbox-list.toolbar-link-list { display: block; }
+.toolbox-group + .toolbox-group { margin-top: 18px; }
+.toolbox-cat { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; padding-bottom: 5px; border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 700; color: var(--text); }
+.toolbox-cat span { font-size: 11px; font-weight: 400; opacity: .6; }
+.toolbox-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.toolbox-item { position: relative; display: flex; min-width: 0; }
 .toolbox-item .toolbar-link-card { flex: 1 1 auto; min-width: 0; }
-.toolbox-item.managing .toolbar-link-card { padding-right: 44px; }
-.toolbox-del { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); width: 28px; height: 28px; padding: 0; line-height: 1; font-size: 16px; cursor: pointer; }
-.toolbox-form { display: grid; grid-template-columns: 1fr 1.6fr 1.2fr auto auto; gap: 8px; margin-top: 14px; }
+.toolbox-item.managing .toolbar-link-card { padding-right: 40px; }
+.toolbox-del { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); width: 26px; height: 26px; padding: 0; line-height: 1; font-size: 14px; cursor: pointer; }
+.toolbox-form { display: grid; grid-template-columns: 1fr 1.6fr 1.2fr 1fr auto auto; gap: 8px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
 .toolbox-form[hidden] { display: none; }
-.toolbox-form input { min-width: 0; }
+.toolbox-form input, .toolbox-form select { min-width: 0; font: inherit; }
 .toolbox-empty { margin: 8px 0 0; }
 .toolbox-mark { flex: none; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 4px; font-size: 12px; font-weight: 700; }
-@media (max-width: 640px) { .toolbox-form { grid-template-columns: 1fr 1fr; } .toolbox-form #toolbox-url, .toolbox-form #toolbox-note { grid-column: 1 / -1; } }
+@media (max-width: 640px) { .toolbox-grid { grid-template-columns: 1fr; } .toolbox-form { grid-template-columns: 1fr 1fr; } .toolbox-form #toolbox-url, .toolbox-form #toolbox-note { grid-column: 1 / -1; } }
