@@ -8,7 +8,7 @@ const $ = (id) => document.getElementById(id);
 // 為什麼需要：曾經發生「Cloudflare 部署確認是最新版，但瀏覽器跑的是快取住的舊
 // app.js」，而畫面上完全看不出版本，只能靠反覆試誤。現在啟動時會跟伺服器對版，
 // 不一致就直接在畫面上講，並給一顆按鈕清掉 service worker 與快取。
-const APP_VERSION = "260";
+const APP_VERSION = "261";
 
 // 工作分類是虛擬顯示層；分類內仍採四層知識架構，既有 parent_id 不需改動。
 const MAX_FOLDER_DEPTH = 4;
@@ -7133,9 +7133,9 @@ async function openFileDetail(entryId, attachmentId) {
     <div class="file-primary-actions">
       ${isImageAtt(attachment)
         ? `<a id="file-read-action" href="${fileUrl}" data-image-url="${fileUrl}" data-image-name="${esc(attachment.filename)}">📖 閱讀</a>`
-        : `<a id="file-read-action" href="${fileUrl}" target="_blank" rel="noopener">📖 閱讀</a>`}
+        : `<a id="file-read-action" href="${fileUrl}" target="_blank" rel="noopener" data-drag-file="${esc(attachment.filename)}" data-drag-mime="${esc(attachment.mime || "")}">📖 閱讀</a>`}
       <button id="file-doodle-action" type="button" ${canDoodle ? "" : 'class="disabled" disabled'}>✍️ 塗鴉</button>
-      ${isPdfAtt(attachment) ? `<a id="file-download-action" href="${fileUrl}" download="${esc(attachment.filename)}">⬇️ 下載</a><button id="file-print-action" type="button">🖨️ 列印</button>` : ""}
+      ${isPdfAtt(attachment) ? `<a id="file-download-action" href="${fileUrl}" download="${esc(attachment.filename)}" data-drag-file="${esc(attachment.filename)}" data-drag-mime="${esc(attachment.mime || "")}" title="點一下下載；Chrome／Edge 可直接拖到桌面">⬇️ 下載</a><button id="file-print-action" type="button">🖨️ 列印</button>` : ""}
       <button id="file-move-action" type="button">📂 移動</button>
       <button id="file-category-action" type="button">🏷 分類</button>
       <button id="file-note-action" type="button">📝 Note</button>
@@ -7317,7 +7317,7 @@ function attHtml(a, siblings) {
   const fileIcon = isPdfAtt(a) ? "📕"
     : docIcon.endsWith(".docx") ? "📘" : docIcon.endsWith(".xlsx") ? "📊" : docIcon.endsWith(".pptx") ? "📙"
       : isNativeDocAtt(a) ? "📄" : "📎";
-  let preview = `<a href="${url}" target="_blank" rel="noopener">${fileIcon} ${esc(a.filename)}</a>`;
+  let preview = `<a href="${url}" target="_blank" rel="noopener" data-drag-file="${esc(a.filename)}" data-drag-mime="${esc(a.mime || "")}">${fileIcon} ${esc(a.filename)}</a>`;
   // 照片點縮圖開站內檢視器（不是 target=_blank——在 PWA 裡那會跳到沒有關閉鈕的畫面）
   if (isImageAtt(a)) {
     const rotation = Number(a.rotation) || 0;
