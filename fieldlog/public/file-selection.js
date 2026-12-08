@@ -6,6 +6,35 @@ const FILE_SELECTION = { scope: null, keys: new Set(), anchor: null, focus: null
 let FILE_MARQUEE = null;
 let FILE_MARQUEE_CLICK_UNTIL = 0;
 
+// v261 拖出到桌面／其他程式：Chrome 與 Edge（Chromium）認得 DownloadURL 這種拖曳資料，
+// 放開時由瀏覽器自己下載成真正的檔案；Firefox／Safari 不認得就照舊只在站內移動。
+// 格式是「MIME:檔名:絕對網址」，以前兩個冒號切開，所以 MIME 與檔名本身不能有冒號。
+// 一次只能帶一個檔案（瀏覽器限制），多選拖曳時不加。
+function fileDownloadUrl(key) {
+  const path = `/api/file/${String(key || "").split("/").map(encodeURIComponent).join("/")}`;
+  return new URL(path, location.origin).href;
+}
+
+function setDragOutFile(dataTransfer, { url, filename, mime }) {
+  if (!dataTransfer || !url) return false;
+  const raw = String(filename || "").trim() || decodeURIComponent(new URL(url).pathname.split("/").pop() || "") || "檔案";
+  const name = raw.replace(/[:\\/*?"<>|\u0000-\u001f]/g, "_");
+  const type = /^[\w.+-]+\/[\w.+-]+$/.test(String(mime || "")) ? mime
+    : /\.pdf$/i.test(name) ? "application/pdf" : "application/octet-stream";
+  dataTransfer.setData("DownloadURL", `${type}:${name}:${url}`);
+  return true;
+}
+
+// 記事詳情、檔案詳情裡的檔案連結（a[data-drag-file]）：原本拖出去只會變成網址捷徑，
+// 改成拖出真正的檔案。只接受本站 /api/file/ 的連結。
+function dragOutFileLink(event) {
+  const link = event.target?.closest?.("a[data-drag-file]");
+  if (!link || !event.dataTransfer) return;
+  const url = new URL(link.getAttribute("href") || "", location.origin);
+  if (url.origin !== location.origin || !url.pathname.startsWith("/api/file/")) return;
+  setDragOutFile(event.dataTransfer, { url: url.href, filename: link.dataset.dragFile, mime: link.dataset.dragMime });
+}
+
 function marqueePoint(scope, x, y) {
   const bounds = scope.getBoundingClientRect();
   return {
@@ -402,7 +431,7 @@ function initFileSelection() {
   }, true);
   document.addEventListener("dragstart", (event) => {
     const row = event.target.closest(FILE_SELECTION_ROW);
-    if (!row || !row.closest(FILE_SELECTION_SCOPE)) return;
+    if (!row || !row.closest(FILE_SELECTION_SCOPE)) { dragOutFileLink(event); return; }
     if (FILE_SELECTION.busy) { event.preventDefault(); return; }
     if (!FILE_SELECTION.keys.has(selectionItem(row).key) || FILE_SELECTION.scope !== row.closest(FILE_SELECTION_SCOPE)) selectFileRow(row);
     const items = selectedFileItems();
@@ -410,6 +439,12 @@ function initFileSelection() {
     event.dataTransfer.clearData();
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData(FILE_SELECTION_MIME, JSON.stringify(items));
+    // 只拖一份檔案時順便帶 DownloadURL，放到桌面／檔案總管／其他程式就是一份檔案。
+    // effectAllowed 要含 copy，否則作業系統那端可能拒收；站內放開仍是 move。
+    if (items.length === 1 && items[0].type === "attachment" && row.dataset.key
+      && setDragOutFile(event.dataTransfer, { url: fileDownloadUrl(row.dataset.key), filename: row.dataset.filename, mime: row.dataset.mime })) {
+      event.dataTransfer.effectAllowed = "copyMove";
+    }
     // Preserve the established single-entry nesting and create-folder drop targets.
     if (items.length === 1 && items[0].type === "entry") {
       event.dataTransfer.setData("application/x-fieldlog-entry", String(items[0].id));
