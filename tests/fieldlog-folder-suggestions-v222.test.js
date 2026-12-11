@@ -42,6 +42,9 @@ test("AI 只能建議；本人同意後才建立，紀錄標明 AI 建議", asyn
 
   const parent = await call(env, WEB, "/folders", "POST", { name: "專案甲", category: "project" });
   assert.equal(parent.status, 200, "本人在網頁仍可直接建立");
+  // 2026-12-11 起未設定時預設 auto；這支測「先建議」流程，明確切到 suggest
+  assert.equal((await call(env, WEB, "/folder-suggestions/mode")).body.mode, "auto", "未設定時預設 AI 可直接建立");
+  await call(env, WEB, "/folder-suggestions/mode", "PUT", { mode: "suggest" });
 
   const s1 = await call(env, AI, "/folder-suggestions", "POST", { name: "會議紀錄", parent_id: parent.body.id, reason: "放每週會議", requested_by: "Claude" });
   assert.equal(s1.body.status, "pending");

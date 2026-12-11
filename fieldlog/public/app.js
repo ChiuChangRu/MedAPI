@@ -8,7 +8,7 @@ const $ = (id) => document.getElementById(id);
 // 為什麼需要：曾經發生「Cloudflare 部署確認是最新版，但瀏覽器跑的是快取住的舊
 // app.js」，而畫面上完全看不出版本，只能靠反覆試誤。現在啟動時會跟伺服器對版，
 // 不一致就直接在畫面上講，並給一顆按鈕清掉 service worker 與快取。
-const APP_VERSION = "261";
+const APP_VERSION = "262";
 
 // 工作分類是虛擬顯示層；分類內仍採四層知識架構，既有 parent_id 不需改動。
 const MAX_FOLDER_DEPTH = 4;
@@ -1507,6 +1507,12 @@ function renderDesktopFolderTree() {
       wrap.querySelectorAll(".drop-target, .folder-merge-target").forEach((node) => node.classList.remove("drop-target", "folder-merge-target"));
     };
     row.onclick = () => openFolder(Number(row.dataset.id));
+    // 2026-12-11：桌機左欄右鍵選單，不必回首頁清單的「⋯」才能建子資料夾／刪除
+    row.oncontextmenu = (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openDesktopFolderContextMenu(Number(row.dataset.id), event.clientX, event.clientY);
+    };
     row.querySelector(".desktop-tree-toggle")?.addEventListener("click", (event) => {
       event.stopPropagation();
       const id = Number(row.dataset.id);
@@ -1760,12 +1766,58 @@ async function moveFolder(id) {
   }
 }
 
+function closeDesktopFolderContextMenu() {
+  document.getElementById("desktop-folder-context-menu")?.remove();
+}
+
+function openDesktopFolderContextMenu(id, x, y) {
+  closeDesktopFolderContextMenu();
+  const folder = FOLDERS.find((f) => Number(f.id) === Number(id));
+  if (!folder) return;
+  const menu = document.createElement("div");
+  menu.id = "desktop-folder-context-menu";
+  menu.className = "folder-menu desktop-folder-context-menu";
+  menu.setAttribute("role", "menu");
+  menu.style.position = "fixed";
+  menu.style.zIndex = "1000";
+  menu.style.left = `${Math.min(x, window.innerWidth - 220)}px`;
+  menu.style.top = `${Math.min(y, window.innerHeight - 220)}px`;
+  menu.style.right = "auto";
+  menu.innerHTML = `
+    <button type="button" data-act="add-child">新增子資料夾</button>
+    <button type="button" data-act="rename">編輯（名稱／類型／工作分類）</button>
+    <button type="button" data-act="move">移動到其他資料夾</button>
+    <button type="button" data-act="merge">合併至其他資料夾</button>
+    <button type="button" data-act="delete" class="danger">移到垃圾桶</button>`;
+  const actions = {
+    "add-child": async () => {
+      const createdId = await createSubfolderUnder(id);
+      if (createdId) { EXPANDED_FOLDER_IDS.add(id); renderFolders(); }
+    },
+    rename: () => renameFolder(id),
+    move: () => moveFolder(id),
+    merge: () => openMergeFolderDialog(id),
+    delete: () => deleteFolder(id),
+  };
+  menu.querySelectorAll("[data-act]").forEach((b) => {
+    b.onclick = (ev) => { ev.stopPropagation(); closeDesktopFolderContextMenu(); actions[b.dataset.act]?.(); };
+  });
+  document.body.appendChild(menu);
+  setTimeout(() => {
+    document.addEventListener("click", closeDesktopFolderContextMenu, { once: true });
+    document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeDesktopFolderContextMenu(); }, { once: true });
+  }, 0);
+}
+
 async function deleteFolder(id) {
   const folder = FOLDERS.find((f) => f.id === id);
   if (!folder) return;
   const detail = `${folder.entry_count ? `直接包含 ${folder.entry_count} 筆紀錄。` : ""}${folder.child_count ? ` 另有 ${folder.child_count} 個子資料夾及其全部內容。` : ""}`;
-  if (!confirm(`將資料夾「${folder.name}」整棵移到垃圾桶？\n\n${detail}\n垃圾桶保留 60 天，可在期間內還原。`)) return;
-  const result = await api(`/folders/${id}`, { method: "DELETE" });
+  if (!confirm(`將資料夾「${folder.name}」整棵移到垃圾桶？\n\n${detail}\n垃圾桶永久保留，可隨時還原。`)) return;
+  let result;
+  try {
+    result = await api(`/folders/${id}`, { method: "DELETE" });
+  } catch (err) { showToast("刪除失敗：" + err.message); return; }
   showToast(`已移到垃圾桶：${result.folder_count || 1} 個資料夾、${result.entry_count || 0} 筆紀錄`);
   await Promise.all([loadFolders(), loadRecent()]);
 }
@@ -2597,7 +2649,7 @@ async function loadFolderSuggestions() {
     </div>`).join("") : "");
   wrap.querySelectorAll("[data-open-folder]").forEach((b) => b.onclick = () => openFolder(Number(b.dataset.openFolder)));
   wrap.querySelectorAll("[data-undo-folder]").forEach((b) => b.onclick = async () => {
-    if (!confirm("把這個 AI 建立的資料夾（連同裡面已放的內容）移到垃圾桶？垃圾桶保留 60 天，可還原。")) return;
+    if (!confirm("把這個 AI 建立的資料夾（連同裡面已放的內容）移到垃圾桶？垃圾桶永久保留，可隨時還原。")) return;
     b.disabled = true;
     try {
       await api(`/folders/${b.dataset.undoFolder}`, { method: "DELETE" });
@@ -2795,7 +2847,7 @@ function bindEntryRows(wrap) {
       ev.stopPropagation(); // 不要連帶觸發外層 .entry-row 的開啟
       const id = Number(btn.dataset.id);
       if (!await inspectorGuardAction()) return;
-      if (!confirm("將這筆紀錄資料包及其中全部內容移到垃圾桶？垃圾桶保留 60 天。")) return;
+      if (!confirm("將這筆紀錄資料包及其中全部內容移到垃圾桶？垃圾桶永久保留，可隨時還原。")) return;
       try {
         await api(`/entries/${id}`, { method: "DELETE" });
         showToast("已移到垃圾桶");
@@ -3184,7 +3236,9 @@ async function newFolder() {
     parentId: null,
   });
   if (!details) return;
-  await api("/folders", { method: "POST", body: JSON.stringify(details) });
+  try {
+    await api("/folders", { method: "POST", body: JSON.stringify(details) });
+  } catch (err) { showToast("建立失敗：" + err.message); return; }
   showToast("資料夾已建立");
   loadFolders();
 }
@@ -3200,7 +3254,9 @@ async function newFolderInSection(section) {
     parentId: null,
   });
   if (!details) return;
-  await api("/folders", { method: "POST", body: JSON.stringify({ ...details, category: section, parent_id: null }) });
+  try {
+    await api("/folders", { method: "POST", body: JSON.stringify({ ...details, category: section, parent_id: null }) });
+  } catch (err) { showToast("建立失敗：" + err.message); return; }
   COLLAPSED_FOLDER_SECTIONS.delete(section);
   showToast(`已在「${meta.label}」建立資料夾`);
   await loadFolders();
@@ -3227,7 +3283,10 @@ async function createSubfolderUnder(parentId) {
     parentId,
   });
   if (!details) return null;
-  const created = await api("/folders", { method: "POST", body: JSON.stringify({ ...details, parent_id: parentId }) });
+  let created;
+  try {
+    created = await api("/folders", { method: "POST", body: JSON.stringify({ ...details, parent_id: parentId }) });
+  } catch (err) { showToast("建立失敗：" + err.message); return null; }
   await loadFolders();
   showToast(`已建立第 ${nextLevel} 層資料夾`);
   return Number(created.id);
@@ -3604,7 +3663,7 @@ function bindRecordGroupCards() {
       ev.preventDefault();
       ev.stopPropagation();
       if (!await inspectorGuardAction()) return;
-      if (!confirm("將這筆紀錄資料包及其中全部內容移到垃圾桶？垃圾桶保留 60 天。")) return;
+      if (!confirm("將這筆紀錄資料包及其中全部內容移到垃圾桶？垃圾桶永久保留，可隨時還原。")) return;
       try {
         await api(`/entries/${card.dataset.id}`, { method: "DELETE" });
         showToast("已移到垃圾桶");
@@ -5102,12 +5161,10 @@ async function loadTrash() {
   $("desktop-trash-count").textContent = items.length ? String(items.length) : "";
   $("trash-list").innerHTML = items.length ? items.map((item) => {
     const counts = [item.folder_count ? `${item.folder_count} 個資料夾` : "", item.entry_count ? `${item.entry_count} 筆紀錄` : "", item.attachment_count ? `${item.attachment_count} 個附件` : ""].filter(Boolean).join("｜");
-    const daysLeft = Math.max(0, Math.ceil((new Date(item.purge_after).getTime() - Date.now()) / 86400000));
     return `<div class="trash-row" data-id="${item.id}" data-type="${item.item_type}">
       <span class="trash-row-icon">${item.item_type === "folder" ? "📁" : "📦"}</span>
-      <span class="trash-row-main"><strong>${esc(item.title || "（未命名）")}</strong><small>${counts || "空資料包"}｜${daysLeft} 天後永久刪除</small></span>
+      <span class="trash-row-main"><strong>${esc(item.title || "（未命名）")}</strong><small>${counts || "空資料包"}｜刪除於 ${esc(localDate(item.deleted_at))}</small></span>
       <button class="btn small trash-restore" type="button">還原</button>
-      <button class="btn small danger trash-delete" type="button">永久刪除</button>
     </div>`;
   }).join("") : `<p class="sub">垃圾桶是空的。</p>`;
   $("trash-list").querySelectorAll(".trash-row").forEach((row) => {
@@ -5132,12 +5189,6 @@ async function loadTrash() {
           showToast("已還原到新位置"); await Promise.all([loadTrash(), loadFolders(), loadRecent()]);
         } catch (retryError) { showToast("還原失敗：" + retryError.message); }
       }
-    };
-    row.querySelector(".trash-delete").onclick = async () => {
-      const name = row.querySelector("strong").textContent;
-      if (!confirm(`永久刪除「${name}」及其中全部內容？\n\n這次無法復原。`)) return;
-      try { await api(`/trash/${row.dataset.id}`, { method: "DELETE" }); showToast("已永久刪除"); await loadTrash(); }
-      catch (error) { showToast("永久刪除失敗：" + error.message); }
     };
   });
 }
@@ -5383,7 +5434,7 @@ async function openEntry(id) {
     </details>
     <div class="entry-danger-zone">
       <button class="btn entry-delete" id="e-delete" type="button">🗑 刪除整筆記事</button>
-      <p class="sub">整個資料包會移到垃圾桶，保留 60 天。</p>
+      <p class="sub">整個資料包會移到垃圾桶，可隨時還原。</p>
     </div>
   `;
   bindAiNoteFileInput("e");
@@ -5426,7 +5477,7 @@ async function openEntry(id) {
   $("e-open-transcript").onclick = () => openRecordingTranscriptDialog(e.title, (e.attachments || []).filter((item) => item.kind === "audio" && !item.source_pdf_id));
   $("e-delete").onclick = async () => {
     const childCount = (e.children || []).length;
-    if (!confirm(`將「${e.title || "（未命名）"}」整個資料包移到垃圾桶？${childCount ? `\n\n內含的 ${childCount} 個子資料包也會一起移入。` : ""}\n垃圾桶保留 60 天。`)) return;
+    if (!confirm(`將「${e.title || "（未命名）"}」整個資料包移到垃圾桶？${childCount ? `\n\n內含的 ${childCount} 個子資料包也會一起移入。` : ""}\n垃圾桶永久保留，可隨時還原。`)) return;
     try {
       await api(`/entries/${id}`, { method: "DELETE" });
       showToast("已移到垃圾桶");
@@ -6810,7 +6861,7 @@ async function renderRecordingManager(entryId, entry, audio) {
     } catch (error) { showToast("移動失敗：" + error.message); }
   };
   $("recording-manager-delete").onclick = async () => {
-    if (!confirm(`將「${entry.title || "錄音"}」整個資料包移到垃圾桶？\n\n音訊、逐字稿與照片會一起移入，保留 60 天。`)) return;
+    if (!confirm(`將「${entry.title || "錄音"}」整個資料包移到垃圾桶？\n\n音訊、逐字稿與照片會一起移入，可隨時還原。`)) return;
     try { await api(`/entries/${entryId}`, { method: "DELETE" }); showToast("錄音資料包已移到垃圾桶"); await refreshFolderView(); clearFilePreview("錄音資料包已移到垃圾桶。"); }
     catch (error) { showToast("刪除失敗：" + error.message); }
   };
@@ -6938,7 +6989,7 @@ async function renderRecordingEditor(entryId, entry, audio) {
     } catch (error) { showToast("移動失敗：" + error.message); }
   };
   $("recording-edit-delete").onclick = async () => {
-    if (!confirm(`將「${entry.title || "錄音"}」整個資料包移到垃圾桶？\n\n音訊、逐字稿與照片會一起移入，保留 60 天。`)) return;
+    if (!confirm(`將「${entry.title || "錄音"}」整個資料包移到垃圾桶？\n\n音訊、逐字稿與照片會一起移入，可隨時還原。`)) return;
     try {
       await api(`/entries/${entryId}`, { method: "DELETE" });
       showToast("錄音資料包已移到垃圾桶");
@@ -7002,7 +7053,7 @@ async function openRecordingActions(entryId) {
         <a href="${fileUrlForKey(item.key)}" download="${esc(item.filename)}">${audio.length > 1 ? `第 ${index + 1} 段｜` : ""}${esc(item.filename)} <small>${esc(fmtBytes(item.size))}</small></a>
         <button class="btn small danger recording-action-audio-delete" type="button" data-audio-id="${item.id}" data-filename="${esc(item.filename)}">刪除此段</button>
       </div>`).join("")}</section>
-      <button class="recording-action danger" id="recording-action-delete" type="button"><span>🗑️</span><strong>刪除</strong><small>整個資料包移到垃圾桶，保留 60 天</small></button>
+      <button class="recording-action danger" id="recording-action-delete" type="button"><span>🗑️</span><strong>刪除</strong><small>整個資料包移到垃圾桶，可隨時還原</small></button>
     </div>
     ${legacy ? `<details class="recording-legacy-fallback"><summary>舊資料相容工具</summary><p class="sub">只有這筆帶有舊欄位，因此保留舊版資料框供核對。</p><button class="btn small" id="recording-open-legacy" type="button">開啟舊版資料框</button></details>` : ""}`;
   $("entry-overlay").classList.add("open");
@@ -7078,7 +7129,7 @@ async function openRecordingActions(entryId) {
     };
   });
   $("recording-action-delete").onclick = async () => {
-    if (!confirm(`將「${entry.title || "錄音"}」整個資料包移到垃圾桶？\n\n音訊、逐字稿與照片會一起移入，保留 60 天。`)) return;
+    if (!confirm(`將「${entry.title || "錄音"}」整個資料包移到垃圾桶？\n\n音訊、逐字稿與照片會一起移入，可隨時還原。`)) return;
     try {
       await api(`/entries/${entryId}`, { method: "DELETE" });
       showToast("錄音資料包已移到垃圾桶");
@@ -9219,7 +9270,7 @@ function init() {
   $("desktop-trash").onclick = openTrash;
   $("btn-deleted-items").onclick = openTrash;
   // 桌機左欄的垃圾桶本身就是固定可見的目標，不必再把資料夾拖到畫面底部的
-  // 浮動垃圾區。實際刪除仍交給 deleteFolder()，保留確認與 60 天還原機制。
+  // 浮動垃圾區。實際刪除仍交給 deleteFolder()，保留確認與垃圾桶還原機制。
   $("desktop-trash").ondragover = (event) => {
     if (!Array.from(event.dataTransfer?.types || []).includes("application/x-fieldlog-folder")) return;
     event.preventDefault();
@@ -9238,11 +9289,7 @@ function init() {
   const closeTrash = () => { $("trash-overlay").classList.remove("open"); $("desktop-trash").classList.remove("active"); };
   $("trash-close").onclick = closeTrash;
   $("trash-overlay").addEventListener("click", (event) => { if (event.target === $("trash-overlay")) closeTrash(); });
-  $("trash-empty").onclick = async () => {
-    if (!confirm("永久刪除垃圾桶內全部內容？\n\n這次無法復原。")) return;
-    try { await api("/trash", { method: "DELETE" }); showToast("垃圾桶已清空"); await loadTrash(); }
-    catch (error) { showToast("清空失敗：" + error.message); }
-  };
+  // 2026-12-11：不可完全刪除——垃圾桶不再提供清空與永久刪除
   $("btn-file-sort").onclick = cycleFileSort;
   document.querySelectorAll("#folder-sort-bar [data-sort-key]").forEach((b) => { b.onclick = () => toggleFileSortKey(b.dataset.sortKey); });
   $("btn-folder-sort-home").onclick = toggleFolderSort;

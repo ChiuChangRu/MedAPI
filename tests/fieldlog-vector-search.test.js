@@ -147,9 +147,10 @@ test("attachments.js：deleteAttachmentDeep 接受 vectorIndex 並清掉對應�
 
 test("worker.js：三個呼叫點都把 env.VECTOR_INDEX 傳進垃圾桶清理／單一附件刪除", async () => {
   const src = await read("../fieldlog/src/worker.js");
-  assert.match(src, /permanentlyDeleteTrashItem\(db, env\.FILES, Number\(trashItemMatch\[1\]\), env\.VECTOR_INDEX\)/);
-  assert.match(src, /permanentlyDeleteTrashItem\(db, env\.FILES, Number\(item\.id\), env\.VECTOR_INDEX\)/);
-  assert.match(src, /purgeExpiredTrash\(env\.DB, env\.FILES, now\(\), env\.VECTOR_INDEX\)/);
+  // 2026-12-11 起不開放永久刪除：worker.js 不再呼叫 permanentlyDeleteTrashItem
+  assert.doesNotMatch(src, /permanentlyDeleteTrashItem\(/);
+  // 2026-12-11 起排程不再自動永久刪除垃圾桶（不可完全刪除）
+  assert.doesNotMatch(src, /purgeExpiredTrash\(/);
   assert.match(src, /deleteAttachmentDeep\(db, env\.FILES, id, \{ logHistory, vectorIndex: env\.VECTOR_INDEX \}\)/);
 });
 

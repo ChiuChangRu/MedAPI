@@ -265,7 +265,7 @@ test("tools/list 可在 OAuth 前探索，並提供 ChatGPT 所需的標題、�
   }), ENV);
   assert.equal(res.status, 200);
   const { result } = await res.json();
-  assert.equal(result.tools.length, 31);
+  assert.equal(result.tools.length, 34);
   for (const tool of result.tools) {
     assert.ok(tool.title, `${tool.name} 缺少 title`);
     assert.equal(tool.inputSchema?.type, "object", `${tool.name} 的 inputSchema 無效`);
@@ -280,6 +280,11 @@ test("tools/list 可在 OAuth 前探索，並提供 ChatGPT 所需的標題、�
   assert.equal(byName.create_fieldlog_entry.annotations.readOnlyHint, false);
   assert.equal(byName.update_weekly_report.annotations.readOnlyHint, false);
   assert.equal(byName.delete_folder.annotations.destructiveHint, true);
+  // 2026-12-11：記事移到垃圾桶與垃圾桶還原（不提供永久刪除工具）
+  assert.equal(byName.delete_entry.annotations.destructiveHint, true);
+  assert.equal(byName.list_trash.annotations.readOnlyHint, true);
+  assert.equal(byName.restore_from_trash.annotations.readOnlyHint, false);
+  assert.equal(result.tools.some((tool) => /purge|permanent/i.test(tool.name)), false);
   assert.equal(byName.suggest_folder.annotations.readOnlyHint, false);
   assert.equal(byName.suggest_folder.title, "新增資料夾");
 });

@@ -285,7 +285,7 @@ async function runFileBatch(items, folder = null) {
   if (FILE_SELECTION.busy || !items.length) return;
   if (typeof inspectorGuardAction === "function" && !await inspectorGuardAction()) return;
   if (invalidFolderDestination(items, folder)) { showToast("不能把資料夾移到自己或自己的子資料夾內"); return; }
-  const action = folder ? `移至「${folder.name}」` : "移到垃圾桶（含資料夾內全部內容，保留 60 天）";
+  const action = folder ? `移至「${folder.name}」` : "移到垃圾桶（含資料夾內全部內容，可隨時還原）";
   const names = items.slice(0, 8).map((item) => item.title).join("\n");
   if (!confirm(`將 ${items.length} 項${action}？\n\n${names}${items.length > 8 ? "\n…" : ""}`)) return;
   FILE_SELECTION.busy = true;
