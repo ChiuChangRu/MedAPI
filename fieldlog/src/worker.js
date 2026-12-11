@@ -93,7 +93,6 @@ import {
   moveEntryTreeToTrash,
   moveFolderTreeToTrash,
   permanentlyDeleteTrashItem,
-  purgeExpiredTrash,
   restoreTrashItem,
   trashStandaloneFile,
 } from "./lib/trash.js";
@@ -5840,11 +5839,8 @@ export default {
     } catch (err) {
       console.error(JSON.stringify({ event: "hybrid_autofile_schedule_failed", error: err.message }));
     }
-    try {
-      const trash = await purgeExpiredTrash(env.DB, env.FILES, now(), env.VECTOR_INDEX);
-      console.log(JSON.stringify({ event: "trash_purge_complete", ...trash }));
-    } catch (err) {
-      console.error(JSON.stringify({ event: "trash_purge_schedule_failed", error: err.message }));
-    }
+    // 2026-12-11：長儒要求「刪除＝移到垃圾桶，不可完全刪除」。排程不再自動
+    // 永久刪除放滿 60 天的垃圾桶項目（原本呼叫 lib/trash.js purgeExpiredTrash）。
+    // 手動永久刪除的去留另案檢討。
   },
 };
