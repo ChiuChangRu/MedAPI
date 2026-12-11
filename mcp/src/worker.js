@@ -16,8 +16,10 @@
  * （2026-08-08 分類重整新增，見 mcp/README.md「資料夾整理工具」一節）：
  * update_folder（改名／設定色系分類 category／手動排序 sort_order）、
  * move_folder（搬到別的上層資料夾）、move_entry（把一筆記事搬到別的資料夾）、
- * delete_folder（刪除資料夾——整棵子資料夾與紀錄資料包移入垃圾桶，保留
- * 60 天，跟 App 裡的刪除資料夾按鈕行為一致）。這四支全部透過 FIELDLOG
+ * delete_folder（刪除資料夾——整棵子資料夾與紀錄資料包移入垃圾桶，跟 App
+ * 裡的刪除資料夾按鈕行為一致）。2026-12-11 起再加 delete_entry（記事移到
+ * 垃圾桶）、list_trash、restore_from_trash；依長儒定案「刪除＝移到垃圾桶、
+ * 不可完全刪除」，任何工具都不提供永久刪除。這些全部透過 FIELDLOG
  * Service Binding 打 fieldlog 自己的 PUT／DELETE /api/folders、/api/entries，
  * 重用同一套已經上線、有巢狀深度檢查與歷史紀錄的邏輯，MCP 這邊沒有另外
  * 寫一份會分歧的版本。除了資料夾結構（名稱／分類／排序／所屬）跟記事的
@@ -1547,13 +1549,13 @@ const TOOLS = [
   },
   {
     name: "update_folder",
-    description: "更新一個既有資料夾的名稱、色系分類（category）或手動排序（sort_order）——只能改這三項，不會動到 status／type，也不會動到 parent_id（要搬到別的上層資料夾請用 move_folder）或底下任何記事／附件的內容。category 是「色系分組」，用來讓資料夾清單依性質分組上色，跟既有的 type（活動性質，例如「參展／實驗／會議」）是兩個不同的欄位，不要混淆：一個資料夾同時有 type 和 category，互不覆蓋。category 只能是 project（專案開發）／qa_reg（品保與法規）／literature（文獻與知識庫）／training（教育訓練）／admin（行政與廠商）／misc（暫存／其他）其中之一，留空字串代表清除分類（未分類）。",
+    description: "更新一個既有資料夾的名稱、色系分類（category）或手動排序（sort_order）——只能改這三項，不會動到 status／type，也不會動到 parent_id（要搬到別的上層資料夾請用 move_folder）或底下任何記事／附件的內容。category 是「色系分組」，用來讓資料夾清單依性質分組上色，跟既有的 type（活動性質，例如「參展／實驗／會議」）是兩個不同的欄位，不要混淆：一個資料夾同時有 type 和 category，互不覆蓋。category 只能是 project（專案開發）／training（教育訓練）／admin（行政與廠商）／literature（文獻與知識庫）／routine_report（例行報告）／ai_adoption（AI導用）／qa_reg（品保與法規）／misc（暫存／其他）其中之一，留空字串代表清除分類（未分類）。",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "number", description: "資料夾 id（list_fieldlog_folders 查到的編號）" },
         name: { type: "string", description: "選填：新名稱" },
-        category: { type: "string", enum: ["project", "qa_reg", "literature", "training", "admin", "misc", ""], description: "選填：色系分類；空字串代表清除分類" },
+        category: { type: "string", enum: ["project", "training", "admin", "literature", "routine_report", "ai_adoption", "qa_reg", "misc", ""], description: "選填：色系分類；空字串代表清除分類" },
         sort_order: { type: "number", description: "選填：同層級內的手動排序，數字小的排前面" },
       },
       required: ["id"],
@@ -1648,7 +1650,7 @@ const TOOLS = [
   },
   {
     name: "delete_folder",
-    description: "刪除一個資料夾：資料夾、全部子資料夾與其中的紀錄資料包會完整移入垃圾桶，保留 60 天，可從 App 還原或手動永久刪除。行為跟 Windows 刪除資料夾及 App 按鈕一致。",
+    description: "刪除一個資料夾：資料夾、全部子資料夾與其中的紀錄資料包會完整移入垃圾桶，不會永久刪除，可從 App 或 restore_from_trash 還原。行為跟 Windows 刪除資料夾及 App 按鈕一致。",
     inputSchema: {
       type: "object",
       properties: {
@@ -1667,7 +1669,79 @@ const TOOLS = [
       const res = await env.FIELDLOG.fetch(u.toString(), { method: "DELETE" });
       if (!res.ok) throw new Error(`刪除失敗（HTTP ${res.status}）：${await fieldlogErrorDetail(res)}`);
       const payload = await res.json().catch(() => ({}));
-      return `已將 [folder ${id}] ${folder.name} 與完整子樹移到垃圾桶，保留 60 天。共 ${Number(payload.folder_count || 1)} 個資料夾、${Number(payload.entry_count || 0)} 筆紀錄。`;
+      return `已將 [folder ${id}] ${folder.name} 與完整子樹移到垃圾桶（可還原，不會永久刪除）。共 ${Number(payload.folder_count || 1)} 個資料夾、${Number(payload.entry_count || 0)} 筆紀錄。`;
+    },
+  },
+  {
+    name: "delete_entry",
+    description: "刪除一筆記事：記事（含其子紀錄資料包與附件）整包移入垃圾桶，不會永久刪除，可從 App 或 restore_from_trash 還原。行為跟 App 的刪除紀錄按鈕一致。只想換位置請用 move_entry。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "number", description: "要刪除的記事 entry id" },
+      },
+      required: ["id"],
+    },
+    async handler(env, args) {
+      const id = Number(args.id);
+      if (!id) throw new Error("id 為必填");
+      const entry = await env.DB_FIELDLOG.prepare("SELECT id, title FROM entries WHERE id = ? AND COALESCE(deleted_at, '') = ''").bind(id).first();
+      if (!entry) throw new Error(`找不到記事 ${id}——先用 search_fieldlog／list_fieldlog_entries 查正確的 id`);
+      if (!env.FIELDLOG) throw new Error("尚未設定 FIELDLOG Service Binding（見 mcp/README.md）");
+      const u = new URL(`https://fieldlog.internal/api/entries/${id}`);
+      u.searchParams.set("pin", (env.FIELD_PIN || "").trim());
+      const res = await env.FIELDLOG.fetch(u.toString(), { method: "DELETE" });
+      if (!res.ok) throw new Error(`刪除失敗（HTTP ${res.status}）：${await fieldlogErrorDetail(res)}`);
+      const payload = await res.json().catch(() => ({}));
+      return `已將 [entry ${id}] ${entry.title || "（未命名）"} 移到垃圾桶（可還原，不會永久刪除）。共 ${Number(payload.entry_count || 1)} 筆紀錄資料包。`;
+    },
+  },
+  {
+    name: "list_trash",
+    description: "列出垃圾桶內容（資料夾或記事、標題、刪除時間、內含數量）。垃圾桶內容永久保留、不會自動清除。要還原時把這裡的 trash id 交給 restore_from_trash。",
+    inputSchema: { type: "object", properties: {} },
+    async handler(env) {
+      if (!env.FIELDLOG) throw new Error("尚未設定 FIELDLOG Service Binding（見 mcp/README.md）");
+      const u = new URL("https://fieldlog.internal/api/trash");
+      u.searchParams.set("pin", (env.FIELD_PIN || "").trim());
+      const res = await env.FIELDLOG.fetch(u.toString(), { method: "GET" });
+      if (!res.ok) throw new Error(`讀取垃圾桶失敗（HTTP ${res.status}）：${await fieldlogErrorDetail(res)}`);
+      const data = await res.json().catch(() => ({}));
+      const items = Array.isArray(data.items) ? data.items : [];
+      if (!items.length) return "垃圾桶是空的。";
+      return items.map((it) => `[trash ${it.id}] ${it.item_type === "folder" ? "資料夾" : "記事"} ${it.item_type} ${it.item_id}｜${it.title || "（未命名）"}｜刪除於 ${it.deleted_at}｜${Number(it.folder_count || 0)} 個資料夾、${Number(it.entry_count || 0)} 筆紀錄、${Number(it.attachment_count || 0)} 個附件`).join("\n");
+    },
+  },
+  {
+    name: "restore_from_trash",
+    description: "把垃圾桶的一個項目（list_trash 查到的 trash id）還原回原位置。原上層資料夾已不在時會回報錯誤，此時可給 parent_folder_id（還原資料夾）或 folder_id（還原記事，填 0 代表待分類）指定新位置。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        trash_id: { type: "number", description: "list_trash 回傳的 trash id（不是 folder／entry id）" },
+        parent_folder_id: { type: "number", description: "選填：還原資料夾時的新上層資料夾；0 代表最上層" },
+        folder_id: { type: "number", description: "選填：還原記事時的新資料夾；0 代表待分類" },
+      },
+      required: ["trash_id"],
+    },
+    async handler(env, args) {
+      const trashId = Number(args.trash_id);
+      if (!trashId) throw new Error("trash_id 為必填（先用 list_trash 查）");
+      if (!env.FIELDLOG) throw new Error("尚未設定 FIELDLOG Service Binding（見 mcp/README.md）");
+      const body = {};
+      if (args.parent_folder_id !== undefined && args.parent_folder_id !== null && args.parent_folder_id !== "") body.parent_folder_id = Number(args.parent_folder_id) || null;
+      if (args.folder_id !== undefined && args.folder_id !== null && args.folder_id !== "") body.folder_id = Number(args.folder_id) || null;
+      const u = new URL(`https://fieldlog.internal/api/trash/${trashId}/restore`);
+      u.searchParams.set("pin", (env.FIELD_PIN || "").trim());
+      const res = await env.FIELDLOG.fetch(u.toString(), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(`還原失敗（HTTP ${res.status}）：${await fieldlogErrorDetail(res)}`);
+      const data = await res.json().catch(() => ({}));
+      const title = data.item?.title || `trash ${trashId}`;
+      return `已從垃圾桶還原「${title}」。`;
     },
   },
   {
@@ -1828,6 +1902,8 @@ const WRITE_TOOL_NAMES = new Set([
   "move_entry",
   "delete_folder",
   "suggest_folder",
+  "delete_entry",
+  "restore_from_trash",
 ]);
 
 // ChatGPT 的 Plugin 掃描器不只讀 MCP 的 name/description/inputSchema；
@@ -1861,6 +1937,9 @@ const TOOL_TITLES = {
   move_entry: "移動紀錄",
   delete_folder: "刪除資料夾",
   suggest_folder: "新增資料夾",
+  delete_entry: "刪除紀錄",
+  list_trash: "列出垃圾桶",
+  restore_from_trash: "從垃圾桶還原",
   get_fieldlog_image: "取得隨身記圖片",
   get_fieldlog_image_base64: "取得圖片 Base64",
   image_probe: "檢查圖片資訊",
@@ -1895,7 +1974,7 @@ function publicToolDefinition(tool, request) {
     inputSchema: tool.inputSchema,
     annotations: {
       readOnlyHint: readOnly,
-      destructiveHint: tool.name === "delete_folder",
+      destructiveHint: tool.name === "delete_folder" || tool.name === "delete_entry",
       openWorldHint: false,
     },
     securitySchemes,
@@ -1928,7 +2007,7 @@ async function handleMcp(request, env, auth = {}) {
       capabilities: { tools: { listChanged: true } },
       serverInfo: { name: "medapi-mcp", version: "1.1.0" },
       instructions:
-        "長儒的個人知識層窗口：策略地圖 Wiki（披膜技術條目）、隨身記（現場採集：逐字稿／照片文字，含一次性併入的 LitDB 文獻/專利）、Medtec 2026 展商與團隊拜訪紀錄。預設唯讀；create_fieldlog_entry（新增記事）、create_fieldlog_attachment（上傳附件，如 Word／Excel／PDF）、create_relation（建立關聯）、add_synonym（新增同義詞對照）四支只能新增、不能修改或刪除既有內容。update_weekly_report 是唯一可更新記事內容的例外，而且只能寫入前台建立並標記為 weekly_report 的週報欄位。另外 update_folder／move_folder／move_entry／delete_folder 四支可以整理資料夾結構（改名、設定色系分類 category、排序、移動資料夾、移動記事、把完整資料夾子樹移到保留 60 天的垃圾桶），但一樣不會改寫其他記事／附件的實際內容。新增資料夾用 suggest_folder：使用者在隨身記首頁選「AI 可直接建立」時會立刻建好（每天上限 10 個），選「先建議」時要等使用者同意，選「禁止」時不能建。除此之外要改資料請走各系統前台，wiki 收錄走 git 人審。" +
+        "長儒的個人知識層窗口：策略地圖 Wiki（披膜技術條目）、隨身記（現場採集：逐字稿／照片文字，含一次性併入的 LitDB 文獻/專利）、Medtec 2026 展商與團隊拜訪紀錄。預設唯讀；create_fieldlog_entry（新增記事）、create_fieldlog_attachment（上傳附件，如 Word／Excel／PDF）、create_relation（建立關聯）、add_synonym（新增同義詞對照）四支只能新增、不能修改或刪除既有內容。update_weekly_report 是唯一可更新記事內容的例外，而且只能寫入前台建立並標記為 weekly_report 的週報欄位。另外 update_folder／move_folder／move_entry／delete_folder 四支可以整理資料夾結構（改名、設定色系分類 category、排序、移動資料夾、移動記事、把完整資料夾子樹移到垃圾桶）；delete_entry 把記事移到垃圾桶，list_trash／restore_from_trash 查看與還原垃圾桶。任何工具都不能永久刪除，垃圾桶內容永久保留，但一樣不會改寫其他記事／附件的實際內容。新增資料夾用 suggest_folder：使用者在隨身記首頁選「AI 可直接建立」時會立刻建好（每天上限 10 個），選「先建議」時要等使用者同意，選「禁止」時不能建。除此之外要改資料請走各系統前台，wiki 收錄走 git 人審。" +
         " category 是「色系分組」（project／qa_reg／literature／training／admin／misc），跟既有的 type（活動性質，例如「參展／實驗／會議」）是兩個不同的欄位，回應裡提到這兩者時不要混為一談。" +
         " 檢索建議：search_* 查不到不代表沒有這份資料，可能只是關鍵字沒猜對——先用 list_fieldlog_folders／list_fieldlog_entries／list_attachments／list_exhibitor_files 直接看資料夾或展商底下實際有什麼（檔名通常就足以判斷），再決定要不要細看，不要一開始就反覆猜詞；確定是慣用語沒對上時用 add_synonym 當場補一組。" +
         " 照片可以直接看，不是只能讀擷取出來的文字：用 get_fieldlog_image 把照片本身取回來（斷面、外觀不良、現場照這種「文字描述不出來」的東西一定要看圖再判斷，光讀 ocr_text 會漏掉重點）；不確定值不值得取就先用 image_probe 看尺寸與類型。組內嵌照片的 HTML 報告請用 get_fieldlog_image_base64 拿純文字 base64，不要用 get_fieldlog_image 的圖片內容硬抄。" +

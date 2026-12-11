@@ -46,6 +46,23 @@ function makeDB() {
       if (row) { row.body = args[0]; row.fields_json = args[1]; row.updated_at = args[2]; }
       return { results: [], changes: row ? 1 : 0 };
     }
+    // 2026-12-11 起合併後的來源記事改移到垃圾桶（lib/trash.js moveEntryTreeToTrash），不再硬刪
+    if (/^SELECT id FROM entries WHERE (id IN \(\?\)|parent_entry_id = \?) AND COALESCE\(deleted_at, ''\) = ''$/.test(q)) {
+      const byId = q.includes("id IN");
+      const rows = tables.entries.filter((e) => !e.deleted_at && (byId ? e.id === args[0] : e.parent_entry_id === args[0]));
+      return { results: rows.map((e) => ({ id: e.id })), changes: 0 };
+    }
+    if (q.startsWith("INSERT INTO trash_items")) {
+      tables.trash_items = tables.trash_items || [];
+      tables.trash_items.push({ item_type: "entry", item_id: args[0], title: args[1], deleted_at: args[2] });
+      return { results: [], changes: 1 };
+    }
+    if (/^UPDATE entries SET deleted_at = \?, updated_at = \? WHERE id IN \(/.test(q)) {
+      const ids = args.slice(2);
+      const hit = tables.entries.filter((e) => ids.includes(e.id));
+      hit.forEach((e) => { e.deleted_at = args[0]; e.updated_at = args[1]; });
+      return { results: [], changes: hit.length };
+    }
     if (q === "DELETE FROM entries WHERE id = ?") {
       const before = tables.entries.length;
       tables.entries = tables.entries.filter((e) => e.id !== args[0]);
@@ -156,11 +173,14 @@ test("合併成功：附件搬到目標、內文接起來、來源記事刪除",
   assert.equal(res.data.duplicates_removed, 0);
   assert.equal(res.data.target_id, 2);
 
-  assert.equal(db.tables.entries.length, 1, "來源記事要被刪除");
-  assert.equal(db.tables.entries[0].id, 2);
+  const live = db.tables.entries.filter((e) => !e.deleted_at);
+  assert.equal(live.length, 1, "來源記事要移到垃圾桶");
+  assert.equal(live[0].id, 2);
+  assert.ok(db.tables.entries.find((e) => e.id === 1).deleted_at, "來源記事只是軟刪除，不可完全刪除");
+  assert.equal(db.tables.trash_items?.[0]?.item_id, 1, "來源記事要進垃圾桶清單");
   assert.equal(db.tables.attachments[0].entry_id, 2, "附件要搬到目標記事");
-  assert.match(db.tables.entries[0].body, /現場重點/);
-  assert.match(db.tables.entries[0].body, /【併入：拍照 07\/28 08:48】/);
+  assert.match(db.tables.entries.find((e) => e.id === 2).body, /現場重點/);
+  assert.match(db.tables.entries.find((e) => e.id === 2).body, /【併入：拍照 07\/28 08:48】/);
   assert.equal(db.tables.history.some((h) => h.action === "合併紀錄"), true);
   // ensureSchema() 首次啟動會種類別字典／同步來源（categories／sources），
   // 這支端點用不到、這裡的假 DB 也沒實作那兩組表，不列入「預期外 SQL」的判斷範圍
@@ -176,7 +196,7 @@ test("fields_json 合併不取代，鍵衝突時目標優先", async () => {
 
   const res = await call(env, "/entries/1/merge", { method: "POST", body: JSON.stringify({ target_id: 2 }) });
   assert.equal(res.status, 200);
-  const fields = JSON.parse(db.tables.entries[0].fields_json);
+  const fields = JSON.parse(db.tables.entries.find((e) => e.id === 2).fields_json);
   assert.equal(fields.廠商, "B公司", "撞鍵時目標優先");
   assert.equal(fields.備註, "來源專屬", "目標沒有的鍵，來源的要保留");
 });
@@ -210,7 +230,7 @@ test("目標是富文字（body_format='html'）、來源是純文字時，合�
 
   const res = await call(env, "/entries/1/merge", { method: "POST", body: JSON.stringify({ target_id: 2 }) });
   assert.equal(res.status, 200);
-  const merged = db.tables.entries[0].body;
+  const merged = db.tables.entries.find((e) => e.id === 2).body;
   assert.match(merged, /<p>目標內容<\/p>/, "目標原本的 HTML 內容要保留");
   assert.match(merged, /<p>來源內容<\/p>/, "來源的純文字要轉成 HTML 段落，不能原樣塞進去");
   assert.match(merged, /純文字來源/, "併入標記要留著");
@@ -225,7 +245,7 @@ test("目標是純文字、來源是富文字時，合併要把來源內容剝�
 
   const res = await call(env, "/entries/1/merge", { method: "POST", body: JSON.stringify({ target_id: 2 }) });
   assert.equal(res.status, 200);
-  const merged = db.tables.entries[0].body;
+  const merged = db.tables.entries.find((e) => e.id === 2).body;
   assert.match(merged, /目標內容/);
   assert.match(merged, /來源內容/);
   assert.match(merged, /\[圖片：圖\.jpg\]/, "來源的圖片要轉成純文字標註");

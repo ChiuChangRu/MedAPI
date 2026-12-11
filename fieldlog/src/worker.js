@@ -92,7 +92,6 @@ import {
   listTrash,
   moveEntryTreeToTrash,
   moveFolderTreeToTrash,
-  permanentlyDeleteTrashItem,
   restoreTrashItem,
   trashStandaloneFile,
 } from "./lib/trash.js";
@@ -152,7 +151,7 @@ async function ensureSearchSynonyms(db, timestamp) {
 // 都要跟這個一致（有測試在把關）。/api/config 會把它回給前端，讓前端能自己判斷
 // 「我這份 app.js 是不是舊的」——2026-07-25 花了很久才查出「部署是新的、
 // 瀏覽器跑的是舊的」，就是因為當時沒有任何辦法從畫面上看出版本。
-const UI_VERSION = "261";
+const UI_VERSION = "262";
 
 const AI_DAILY_FREE_NEURONS = 10000;
 // 2026-07-27 長儒確認：這一層跟錢完全無關（在免費額度內，USD 0），拉到跟
@@ -1739,7 +1738,8 @@ const AI_FOLDER_AUTO_DAILY_MAX = 10;
 const AI_FOLDER_MODES = ["off", "suggest", "auto"];
 async function readAiFolderMode(db) {
   const row = await db.prepare("SELECT value FROM settings WHERE key = ?").bind(AI_FOLDER_MODE_KEY).first();
-  return AI_FOLDER_MODES.includes(row?.value) ? row.value : "suggest";
+  // 2026-12-11：未設定時預設「AI 可直接建立」（仍受每日上限、四層、同名檢查；首頁可復原或改回）
+  return AI_FOLDER_MODES.includes(row?.value) ? row.value : "auto";
 }
 
 async function handleApi(request, env, url, identity = {}) {
@@ -1790,7 +1790,7 @@ async function handleApi(request, env, url, identity = {}) {
 
   // ---- 垃圾桶：一般刪除只進這裡，手動永久刪除與 60 天排程共用同一套清理 ----
   if (path === "/trash" && method === "GET") {
-    return json({ retention_days: 60, items: await listTrash(db) });
+    return json({ retention_days: null, items: await listTrash(db) });
   }
   const trashRestoreMatch = path.match(/^\/trash\/(\d+)\/restore$/);
   if (trashRestoreMatch && method === "POST") {
@@ -1801,17 +1801,11 @@ async function handleApi(request, env, url, identity = {}) {
     await logHistory(db, null, null, "從垃圾桶還原", result.item.title || `${result.item.item_type} ${result.item.item_id}`);
     return json({ ok: true, ...result });
   }
+  // 2026-12-11 長儒定案：刪除＝移到垃圾桶，任何人（本人、AI、排程）都不可永久刪除。
+  // 單項永久刪除與清空垃圾桶一律拒絕；lib/trash.js 的 permanentlyDeleteTrashItem 保留不動。
   const trashItemMatch = path.match(/^\/trash\/(\d+)$/);
-  if (trashItemMatch && method === "DELETE") {
-    const result = await permanentlyDeleteTrashItem(db, env.FILES, Number(trashItemMatch[1]), env.VECTOR_INDEX);
-    if (!result) return bad("找不到垃圾桶項目，或正在永久刪除", 404);
-    return json({ ok: true, ...result });
-  }
-  if (path === "/trash" && method === "DELETE") {
-    const items = await listTrash(db);
-    const results = [];
-    for (const item of items) results.push(await permanentlyDeleteTrashItem(db, env.FILES, Number(item.id), env.VECTOR_INDEX));
-    return json({ ok: true, deleted: results.filter(Boolean).length });
+  if ((trashItemMatch && method === "DELETE") || (path === "/trash" && method === "DELETE")) {
+    return bad("不開放永久刪除：刪除只會移到垃圾桶，可隨時還原", 403);
   }
 
   // ---- 暫存區 ----
@@ -2249,7 +2243,8 @@ async function handleApi(request, env, url, identity = {}) {
     }
     await db.prepare("UPDATE entries SET folder_id = ?, updated_at = ? WHERE folder_id = ?").bind(targetId, now(), sourceId).run();
     await db.prepare("UPDATE folders SET parent_id = ? WHERE parent_id = ?").bind(targetId, sourceId).run();
-    await db.prepare("DELETE FROM folders WHERE id = ?").bind(sourceId).run();
+    // 來源資料夾已清空：移到垃圾桶而不是硬刪，合併後仍可從垃圾桶找回（不可完全刪除）
+    await moveFolderTreeToTrash(db, source, now());
     await logHistory(db, null, targetId, "合併資料夾", `${source.name} → ${target.name}；移動 ${moved} 筆記事、${childCount} 個子資料夾`);
     return json({ ok: true, moved, moved_children: childCount, target_id: targetId });
   }
@@ -3471,7 +3466,8 @@ async function handleApi(request, env, url, identity = {}) {
     const mergedFields = JSON.stringify({ ...sourceFields, ...targetFields });
     await db.prepare("UPDATE entries SET body = ?, fields_json = ?, updated_at = ? WHERE id = ?")
       .bind(mergedBody, mergedFields, now(), targetId).run();
-    await db.prepare("DELETE FROM entries WHERE id = ?").bind(sourceId).run();
+    // 來源記事內容已併入目標：移到垃圾桶而不是硬刪（不可完全刪除）。上面已擋掉有子紀錄的情況。
+    await moveEntryTreeToTrash(db, source, now());
     await logHistory(db, targetId, target.folder_id, "合併紀錄",
       `${source.title || "（未命名）"} → ${target.title || "（未命名）"}；移動 ${moved} 個附件${duplicatesRemoved ? `，略過 ${duplicatesRemoved} 個重複檔` : ""}`);
     return json({ ok: true, moved, duplicates_removed: duplicatesRemoved, target_id: targetId });
