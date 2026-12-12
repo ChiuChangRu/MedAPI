@@ -73,6 +73,7 @@ import {
 } from "./lib/categories.js";
 import { ensureStagingFolder, runBaselineFilingReview, runHybridAutofile, saveSuggestion, vectorFolderSuggestion } from "./lib/autofile.js";
 import { RANK_WINDOWS, fileEntryByKeywords, isWorkday, keywordRanking, runKeywordFiling, snapshotRanking } from "./lib/keywords.js";
+import { KW_KINDS, ensureKeywordLinks, findKeywordByName, keywordCloud, keywordGraph, setKeywordKind, syncKeywordLinks } from "./lib/keyword-graph.js";
 import { suggestFilename } from "./lib/ai-naming.js";
 import {
   cleanInstrumentInput, DEFAULT_CAL_WARN_DAYS, diffInstrument, instrumentStatus, instrumentSummary, nextInstrumentCode,
@@ -152,7 +153,7 @@ async function ensureSearchSynonyms(db, timestamp) {
 // 都要跟這個一致（有測試在把關）。/api/config 會把它回給前端，讓前端能自己判斷
 // 「我這份 app.js 是不是舊的」——2026-07-25 花了很久才查出「部署是新的、
 // 瀏覽器跑的是舊的」，就是因為當時沒有任何辦法從畫面上看出版本。
-const UI_VERSION = "262";
+const UI_VERSION = "264";
 
 const AI_DAILY_FREE_NEURONS = 10000;
 // 2026-07-27 長儒確認：這一層跟錢完全無關（在免費額度內，USD 0），拉到跟
@@ -4902,6 +4903,28 @@ async function handleApi(request, env, url, identity = {}) {
     for (const d of windows) out[d] = await keywordRanking(db, { days: d, limit });
     return json({ ok: true, ranking: out });
   }
+  // v264 關鍵字目錄：30 天文字雲
+  if (path === "/keywords/cloud" && method === "GET") {
+    return json({ ok: true, days: 30, kinds: KW_KINDS, words: await keywordCloud(db) });
+  }
+  // v264 以一個關鍵字為中心的局部關係圖：源頭、子代（依型別分泳道）、旁系前 5、記事
+  const keywordGraphMatch = path.match(/^\/keywords\/(\d+)\/graph$/);
+  if ((keywordGraphMatch || path === "/keywords/graph") && method === "GET") {
+    const keywordId = keywordGraphMatch ? Number(keywordGraphMatch[1]) : await findKeywordByName(db, url.searchParams.get("name") || "");
+    if (!keywordId) return bad("找不到這個關鍵字", 404);
+    await ensureKeywordLinks(db, now());
+    const graph = await keywordGraph(db, keywordId);
+    if (!graph) return bad("找不到這個關鍵字", 404);
+    return json({ ok: true, kinds: KW_KINDS, ...graph });
+  }
+  const keywordKindMatch = path.match(/^\/keywords\/(\d+)\/kind$/);
+  if (keywordKindMatch && method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    if (body.kind && !KW_KINDS.includes(body.kind)) return bad(`型別只能是：${KW_KINDS.join("、")}`);
+    const ok = await setKeywordKind(db, Number(keywordKindMatch[1]), body.kind || "", now());
+    if (!ok) return bad("找不到這個關鍵字", 404);
+    return json({ ok: true, id: Number(keywordKindMatch[1]), kind: body.kind || "" });
+  }
   const entryKeywordsMatch = path.match(/^\/entries\/(\d+)\/keywords$/);
   if (entryKeywordsMatch && method === "GET") {
     const { results = [] } = await db.prepare(
@@ -5864,7 +5887,8 @@ export default {
           stamp: now(), runAi: (model, input) => budgetedAi(env).run(model, input), logHistory,
         });
         const snapshot = await snapshotRanking(env.DB, { date: day.date });
-        console.log(JSON.stringify({ event: "keyword_filing_complete", date: day.date, checked: filing.checked, moved: filing.moved, errors: filing.errors, snapshot }));
+        const links = await syncKeywordLinks(env.DB, now()).catch((err) => ({ error: err.message }));
+        console.log(JSON.stringify({ event: "keyword_filing_complete", date: day.date, checked: filing.checked, moved: filing.moved, errors: filing.errors, snapshot, links }));
       }
     } catch (err) {
       console.error(JSON.stringify({ event: "keyword_filing_schedule_failed", error: err.message }));

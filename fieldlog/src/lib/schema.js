@@ -190,6 +190,20 @@ export const SCHEMA = [
     is_off INTEGER NOT NULL DEFAULT 1,
     name TEXT DEFAULT ''
   )`,
+  // v264 關鍵字關係（遞迴的圖）：broader＝to_id 是 from_id 的上位詞；related＝旁系。
+  // source＝folder（資料夾上下層轉出）／cooccur（共同出現）／user；前兩種由詞典管理員每天重算
+  `CREATE TABLE IF NOT EXISTS keyword_links (
+    from_id INTEGER NOT NULL,
+    to_id INTEGER NOT NULL,
+    link_type TEXT NOT NULL,
+    weight REAL DEFAULT 1,
+    source TEXT DEFAULT '',
+    confirmed INTEGER DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT DEFAULT '',
+    PRIMARY KEY (from_id, to_id, link_type)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_keyword_links_to ON keyword_links(to_id, link_type)`,
   `CREATE INDEX IF NOT EXISTS idx_entry_keywords_keyword ON entry_keywords(keyword_id, state)`,
   `CREATE INDEX IF NOT EXISTS idx_keyword_events_entry ON keyword_events(entry_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_kg_mentions_entry ON kg_mentions(entry_id)`,
@@ -559,6 +573,8 @@ export const MIGRATIONS = [
   `ALTER TABLE kg_entities ADD COLUMN kw_source TEXT DEFAULT ''`,
   `ALTER TABLE kg_entities ADD COLUMN solo_ok INTEGER DEFAULT 1`,
   `CREATE INDEX IF NOT EXISTS idx_kg_entities_kw ON kg_entities(kw_status)`,
+  // v264 關鍵字五種型別：品項／階段／事務／文件／主題；空白＝依名稱推定（lib/keyword-graph.js）
+  `ALTER TABLE kg_entities ADD COLUMN kw_kind TEXT DEFAULT ''`,
 ];
 
 // folders.category 的合法值——色系分組，見上面 MIGRATIONS 裡的說明。

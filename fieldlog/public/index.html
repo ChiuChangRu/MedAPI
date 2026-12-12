@@ -11,8 +11,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="apple-mobile-web-app-title" content="MyWiki" />
-<link rel="stylesheet" href="style.css?v=262" />
-<link rel="stylesheet" href="home.css?v=262" />
+<link rel="stylesheet" href="style.css?v=264" />
+<link rel="stylesheet" href="home.css?v=264" />
 <!-- Quill 只在編輯記事時才需要；非阻塞載入，避免外部 CDN 讓首頁卡在 3%。 -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.snow.css"
       media="print" onload="this.media='all'" />
@@ -85,7 +85,7 @@
       <nav class="masthead-actions" aria-label="其他頁面">
         <button class="head-link layout-edit-btn" id="btn-layout-edit" type="button" title="拖曳調整首頁區塊、切換一欄／兩欄（僅桌機）">編輯版面</button>
         <button class="head-link" id="btn-deleted-items" type="button">已刪除項目</button>
-        <a class="head-link" href="help.html?v=262">使用說明</a>
+        <a class="head-link" href="help.html?v=264">使用說明</a>
         <span id="app-version" class="app-version"></span>
       </nav>
     </header>
@@ -295,11 +295,17 @@
              沒有提供額外功能）。清單模式改成縮排樹狀，一次看到整棵四層資料夾樹，
              不用再點進去才看得到子資料夾。 -->
         <div class="folders-toolbar">
+          <!-- v264 資料夾／關鍵字切換（keyword-directory.js） -->
+          <div class="dir-mode-toggle" role="group" aria-label="瀏覽方式">
+            <button type="button" class="dir-mode-btn on" id="btn-dir-folders" aria-pressed="true">資料夾</button>
+            <button type="button" class="dir-mode-btn" id="btn-dir-keywords" aria-pressed="false">關鍵字</button>
+          </div>
           <button class="btn small" id="btn-folder-sort-home" type="button">名稱排序</button>
           <button class="btn small" id="btn-manage-categories" type="button" title="新增或刪除資料夾分類與醫材分類">管理分類</button>
           <button class="btn small primary" id="btn-new-folder">＋ 新增資料夾</button>
         </div>
         <div id="folder-list" class="folder-list"></div>
+        <div id="keyword-directory" class="keyword-directory" hidden></div>
       </section>
 
       <!-- 第四列：開發工具 -->
@@ -920,10 +926,10 @@
 <div class="toast" id="toast"></div>
 
 <!-- PDF 塗鴉：獨立檔案（會動態載入 pdf-lib），載入後掛上 window.fieldlogOpenPdfEditor -->
-<script src="pdf-editor.js?v=262"></script>
+<script src="pdf-editor.js?v=264"></script>
 <!-- 富文字記事編輯框：獨立檔案，封裝 Quill 初始化/取值/插圖，載入後掛上
      window.fieldlogRichEditor -->
-<script src="richtext-editor.js?v=262"></script>
+<script src="richtext-editor.js?v=264"></script>
 <!-- 首頁程式必須先啟動；PDF.js 與 Quill 是選用功能，CDN 無回應也不能擋住登入。 -->
 <dialog id="inspector-unsaved" class="inspector-dialog" aria-labelledby="inspector-unsaved-title" aria-describedby="inspector-unsaved-message">
   <h2 id="inspector-unsaved-title">尚有未儲存修改</h2>
@@ -934,17 +940,19 @@
     <button type="button" class="btn primary" id="inspector-unsaved-save">儲存並繼續</button>
   </div>
 </dialog>
-<script src="file-selection.js?v=262"></script>
-<script src="inspector.js?v=262"></script>
+<script src="file-selection.js?v=264"></script>
+<script src="inspector.js?v=264"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="app.js?v=262"></script>
-<script src="graph3d.js?v=262"></script>
-<script src="graph-view.js?v=262"></script>
-<script src="entity-graph.js?v=262"></script>
-<script src="lab-export.js?v=262"></script>
-<script src="lab.js?v=262"></script>
-<script src="instruments.js?v=262"></script>
-<script src="toolbox.js?v=262"></script>
+<script src="app.js?v=264"></script>
+<script src="graph3d.js?v=264"></script>
+<script src="graph-view.js?v=264"></script>
+<script src="entity-graph.js?v=264"></script>
+<script src="https://cdn.jsdelivr.net/npm/wordcloud@1.2.3/src/wordcloud2.js"></script>
+<script src="keyword-directory.js?v=264"></script>
+<script src="lab-export.js?v=264"></script>
+<script src="lab.js?v=264"></script>
+<script src="instruments.js?v=264"></script>
+<script src="toolbox.js?v=264"></script>
 <script async src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
 <script async src="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.js"></script>
 </body>
