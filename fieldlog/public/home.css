@@ -948,7 +948,7 @@ body.home-layout-editing .sketch-canvas { pointer-events: none; }
 .kwd-center strong { display: block; font-size: 20px; }
 .kwd-center small { color: #475569; }
 .kwd-related { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
-.kwd-related .kwd-node { border-style: dashed; }
+.kwd-n-related { border-style: dashed; }
 .kwd-lane { display: flex; flex-direction: column; gap: 6px; padding-left: 8px; border-left: 3px solid var(--kc); margin-bottom: 6px; }
 .kwd-lane-head { font-size: 12px; font-weight: 600; color: var(--kc); }
 .kwd-lane-head small { font-weight: 400; color: #94a3b8; }

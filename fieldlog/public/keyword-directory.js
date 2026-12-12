@@ -98,7 +98,7 @@
   function nodeHtml(n, role) {
     const more = n.has_children ? `<span class="kwd-more" aria-hidden="true">›</span>` : "";
     const meta = role === "related" ? `共同 ${n.weight} 筆` : `${n.count} 筆`;
-    return `<button type="button" class="kwd-node kwd-${role}" data-kw="${n.id}" style="--kc:${color(n.kind)}">
+    return `<button type="button" class="kwd-node kwd-n-${role}" data-kw="${n.id}" style="--kc:${color(n.kind)}">
       <span class="kwd-node-name">${esc(n.name)}</span><small>${esc(meta)}</small>${more}</button>`;
   }
 
@@ -199,8 +199,8 @@
       return `<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" stroke="${col}" />`;
     };
     const paths = [];
-    graph.querySelectorAll(".kwd-parent").forEach((el) => { const p = box(el); paths.push(curve(p.r, p.y, c.l, c.y, "#94a3b8")); });
-    graph.querySelectorAll(".kwd-child").forEach((el) => { const p = box(el); paths.push(curve(c.r, c.y, p.l, p.y, getComputedStyle(el).getPropertyValue("--kc") || "#94a3b8")); });
+    graph.querySelectorAll(".kwd-n-parent").forEach((el) => { const p = box(el); paths.push(curve(p.r, p.y, c.l, c.y, "#94a3b8")); });
+    graph.querySelectorAll(".kwd-n-child").forEach((el) => { const p = box(el); paths.push(curve(c.r, c.y, p.l, p.y, getComputedStyle(el).getPropertyValue("--kc") || "#94a3b8")); });
     svg.innerHTML = paths.join("");
   }
 
