@@ -165,6 +165,19 @@ test("前台：首頁有資料夾／關鍵字切換、文字雲用 wordcloud2.js
   assert.match(js, /window\.WordCloud\?\.isSupported/, "載不到函式庫時退回簡易版");
 });
 
+test("電腦版：首頁的「Wiki 檔案」被隱藏，所以左側欄要有關鍵字目錄按鈕與大視窗（v265）", async () => {
+  const html = await read("../fieldlog/public/index.html");
+  const css = await read("../fieldlog/public/style.css");
+  const js = await read("../fieldlog/public/keyword-directory.js");
+  assert.match(css, /\.home-toolbar-files \{ display: none; \}/, "前提：電腦版隱藏 Wiki 檔案區");
+  const aside = html.slice(html.indexOf('id="desktop-folder-tree"') - 600, html.indexOf('id="desktop-folder-tree"'));
+  assert.match(aside, /id="desktop-keywords"/, "按鈕要在左側欄資料夾樹上方");
+  assert.match(html, /id="kwd-overlay"[^>]*hidden/);
+  assert.match(html, /id="kwd-overlay-body"/);
+  assert.match(js, /\$\("desktop-keywords"\)\?\.addEventListener\("click"/);
+  assert.match(js, /ev\.key === "Escape"/);
+});
+
 test("MCP：keyword_graph 工具存在且是唯讀", async () => {
   const mcp = await read("../mcp/src/worker.js");
   assert.match(mcp, /name: "keyword_graph"/);
