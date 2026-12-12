@@ -72,6 +72,7 @@ import {
   updateCategory,
 } from "./lib/categories.js";
 import { ensureStagingFolder, runBaselineFilingReview, runHybridAutofile, saveSuggestion, vectorFolderSuggestion } from "./lib/autofile.js";
+import { RANK_WINDOWS, fileEntryByKeywords, isWorkday, keywordRanking, runKeywordFiling, snapshotRanking } from "./lib/keywords.js";
 import { suggestFilename } from "./lib/ai-naming.js";
 import {
   cleanInstrumentInput, DEFAULT_CAL_WARN_DAYS, diffInstrument, instrumentStatus, instrumentSummary, nextInstrumentCode,
@@ -1253,46 +1254,24 @@ async function autoOrganizeEntry(env, db, ai, entryId) {
     }
   }
 
-  // 3) 歸類：只搬待分類容器裡的記事
-  const staging = await ensureStagingFolder(db, now());
-  if (Number(entry.folder_id) === Number(staging.id) && !entry.parent_entry_id) {
+  // 3) 歸類（v262 起改為關鍵字特徵分類）：兩個分類代理人交叉核對後貼關鍵字，
+  //    再由代理人一依「資料夾對應」放進傳統資料夾。只在工作日跑；非工作日留在待分類，
+  //    下一個工作日凌晨的排程會補跑。只搬待分類或沒有資料夾的記事，使用者自己放的位置不動。
+  if (!entry.parent_entry_id) {
     try {
-      let target = null;
-      let confidence = 0.6;
-      let reason = "";
-      const suggestion = await suggestMove(env, ai, { kind: "記事", entryId, title: out.title, text, currentFolderId: Number(staging.id), candidates: realFolders });
-      if (suggestion?.folder_id) {
-        target = Number(suggestion.folder_id);
-        reason = suggestion.reason || "";
-        confidence = suggestion.confidence === "高" ? 0.9 : 0.6;
+      const day = await isWorkday(db);
+      if (!day.workday) {
+        out.notes.push(`今天不是工作日（${day.reason}），關鍵字分類會在下一個工作日自動補跑`);
       } else {
-        // AI 沒有明確答案（提議新資料夾、判斷不出或只說維持原位）：用向量找最接近的既有資料夾
-        const allowed = new Set(realFolders.map((f) => Number(f.id)));
-        const near = await vectorFolderSuggestion(env, (model, input) => ai.run(model, input), text, entryId, allowed).catch(() => null);
-        if (near?.folderId && allowed.has(Number(near.folderId))) {
-          target = Number(near.folderId);
-          confidence = 0.4;
-          reason = `AI 沒有明確答案，依內容相似度放到最接近的資料夾${suggestion?.reason ? `（${suggestion.reason}）` : ""}`;
-        } else out.notes.push(suggestion?.reason || "找不到相近的資料夾，留在待分類");
-      }
-      if (target && folderById.has(target)) {
-        const stamp = now();
-        const moved = await db.prepare(
-          `UPDATE entries SET folder_id = ?, auto_filed_at = ?, auto_filed_reason = ?, updated_at = ?
-           WHERE id = ? AND folder_id = ? AND COALESCE(deleted_at, '') = ''`
-        ).bind(target, stamp, `AI 自動歸類：${reason}`.slice(0, 500), stamp, entryId, Number(staging.id)).run();
-        if (moved?.meta?.changes) {
-          await saveSuggestion(db, {
-            entryId, folderId: target, previousFolderId: Number(staging.id), aiFolderId: suggestion?.folder_id || null,
-            vectorFolderId: null, confidence, vectorScore: 0, status: "auto_applied", basis: "ai_organize_after_capture",
-            reason: reason || "AI 自動歸類", sourceUpdatedAt: "", timestamp: stamp,
-          });
-          await logHistory(db, entryId, target, "AI 自動分類", reason || "錄完／上傳後自動歸類");
-          out.moved = { folder_id: target, path: pathOf(target), from_path: staging.name };
-        }
+        const filing = await fileEntryByKeywords(env, {
+          entryId, runAi: (model, input) => ai.run(model, input), logHistory, stamp: now(),
+        });
+        out.keywords = filing;
+        if (filing.moved && filing.folder) out.moved = { folder_id: filing.folder.id, path: filing.folder.path, from_path: "⏳ 待分類" };
+        for (const n of filing.notes || []) out.notes.push(n);
       }
     } catch (err) {
-      out.notes.push(`歸類未完成：${err.message}`);
+      out.notes.push(`關鍵字分類未完成：${err.message}`);
     }
   }
 
@@ -4897,6 +4876,56 @@ async function handleApi(request, env, url, identity = {}) {
   }
 
   const autoOrganizeMatch = path.match(/^\/entries\/(\d+)\/auto-organize$/);
+  // ---- v262 關鍵字特徵分類 ----
+  // 手動或經 MCP 執行分類：{ entry_ids?: number[], dry_run?: bool, manual?: bool }。
+  // 沒給 entry_ids＝處理待分類與沒有資料夾的記事。自動執行只在工作日；manual=true 是使用者明確下令的試跑，不受工作日限制。
+  if (path === "/keywords/file" && method === "POST") {
+    if (!env.AI) return bad("Workers AI 未配置", 501);
+    const body = await request.json().catch(() => ({}));
+    const day = await isWorkday(db);
+    if (!day.workday && !body.manual) return json({ ok: true, skipped: `今天不是工作日（${day.reason}）`, date: day.date });
+    try { await enforceAiSoftBudget(env); }
+    catch (err) { return bad(err.message, err.code === "AI_BUDGET_REACHED" ? 429 : 503); }
+    const entryIds = Array.isArray(body.entry_ids) ? body.entry_ids.map(Number).filter((n) => n > 0).slice(0, 25) : null;
+    const outcome = await runKeywordFiling(env, {
+      stamp: now(), entryIds, dryRun: !!body.dry_run, limit: Number(body.limit) || undefined,
+      runAi: (model, input) => budgetedAi(env).run(model, input), logHistory,
+    });
+    return json({ ok: true, workday: day.workday, date: day.date, ...outcome });
+  }
+  // 詞典管理員：?days=7|30|90|365&limit=50。不另做畫面，前台關鍵字目錄與 MCP 都讀這裡。
+  if (path === "/keywords/ranking" && method === "GET") {
+    const days = Number(url.searchParams.get("days") || 0);
+    const windows = RANK_WINDOWS.includes(days) ? [days] : RANK_WINDOWS;
+    const limit = Number(url.searchParams.get("limit") || 50);
+    const out = {};
+    for (const d of windows) out[d] = await keywordRanking(db, { days: d, limit });
+    return json({ ok: true, ranking: out });
+  }
+  const entryKeywordsMatch = path.match(/^\/entries\/(\d+)\/keywords$/);
+  if (entryKeywordsMatch && method === "GET") {
+    const { results = [] } = await db.prepare(
+      `SELECT k.id, k.name, k.type_label AS type, k.kw_status, ek.state, ek.source, ek.is_primary, ek.evidence, ek.updated_at
+       FROM entry_keywords ek JOIN kg_entities k ON k.id = ek.keyword_id
+       WHERE ek.entry_id = ? ORDER BY ek.is_primary DESC, ek.state, k.name`
+    ).bind(Number(entryKeywordsMatch[1])).all();
+    return json({ ok: true, entry_id: Number(entryKeywordsMatch[1]), keywords: results });
+  }
+  // 辦公日曆匯入：{ days: [{ date: "2027-01-01", is_off: 1, name: "開國紀念日" }] }（政府資料開放平臺「行政機關辦公日曆表」）
+  if (path === "/admin/workday-calendar" && method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const days = Array.isArray(body.days) ? body.days : [];
+    let written = 0;
+    for (const d of days.slice(0, 800)) {
+      const date = String(d?.date || "");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+      await db.prepare("INSERT OR REPLACE INTO workday_calendar (date, is_off, name) VALUES (?, ?, ?)")
+        .bind(date, d.is_off === 0 || d.is_off === false ? 0 : 1, String(d.name || "").slice(0, 40)).run();
+      written++;
+    }
+    return json({ ok: true, written });
+  }
+
   if (autoOrganizeMatch && method === "POST") {
     if (isMcpCaller(url)) return bad("只有使用者本人可以使用 AI 整理", 403);
     if (!env.AI) return bad("尚未啟用 Workers AI", 501);
@@ -5821,19 +5850,24 @@ export default {
     } catch (err) {
       console.error(JSON.stringify({ event: "filename_maintenance_failed", error: err.message }));
     }
-    // B 模式分類只讀待分類容器的新／更新資料。使用 Cloudflare 自有綁定的
-    // BGE-M3 與 Llama，不依賴 GPT／Claude；單筆誤判可由前臺復原。
+    // v262 關鍵字特徵分類（取代 v142 B 模式）：只在工作日（台灣週一至週五、非國定假日）執行。
+    // 這個排程是 UTC 18:00＝台灣隔天 02:00，所以用「現在」換算台灣日期判斷。
+    // 處理待分類與沒有資料夾的記事（含週末、假日累積下來的），並存一份詞典管理員的排名快照。
     try {
-      if (!env.AI) throw new Error("Workers AI 未配置");
-      await enforceAiSoftBudget(env);
-      const filing = await runHybridAutofile(env, {
-        timestamp: now,
-        runAi: (model, input) => budgetedAi(env).run(model, input),
-        logHistory,
-      });
-      console.log(JSON.stringify({ event: "hybrid_autofile_complete", ...filing }));
+      const day = await isWorkday(env.DB);
+      if (!day.workday) {
+        console.log(JSON.stringify({ event: "keyword_filing_skipped", date: day.date, reason: day.reason }));
+      } else {
+        if (!env.AI) throw new Error("Workers AI 未配置");
+        await enforceAiSoftBudget(env);
+        const filing = await runKeywordFiling(env, {
+          stamp: now(), runAi: (model, input) => budgetedAi(env).run(model, input), logHistory,
+        });
+        const snapshot = await snapshotRanking(env.DB, { date: day.date });
+        console.log(JSON.stringify({ event: "keyword_filing_complete", date: day.date, checked: filing.checked, moved: filing.moved, errors: filing.errors, snapshot }));
+      }
     } catch (err) {
-      console.error(JSON.stringify({ event: "hybrid_autofile_schedule_failed", error: err.message }));
+      console.error(JSON.stringify({ event: "keyword_filing_schedule_failed", error: err.message }));
     }
     // 2026-12-11：長儒要求「刪除＝移到垃圾桶，不可完全刪除」。排程不再自動
     // 永久刪除放滿 60 天的垃圾桶項目（原本呼叫 lib/trash.js purgeExpiredTrash）。

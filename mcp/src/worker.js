@@ -260,6 +260,14 @@ async function wikiPages(env) {
 // 症狀），FIELD_PIN 沒人發現一直缺著，直到有人用 get_fieldlog_image／
 // list_wiki_pages 才炸出來——而看到的訊息只有「HTTP 401」，沒有這裡的細節，
 // 沒辦法一眼分辨是哪一種。
+// v262：經 Service Binding 呼叫 fieldlog API（PIN 通道），非 2xx 直接丟出可讀的錯誤
+async function fieldlogApi(env, url, init) {
+  if (!env.FIELDLOG) throw new Error("尚未設定 FIELDLOG Service Binding（見 mcp/README.md）");
+  const res = await env.FIELDLOG.fetch(url.toString(), init);
+  if (!res.ok) throw new Error(`隨身記回應 HTTP ${res.status}：${await fieldlogErrorDetail(res)}`);
+  return res;
+}
+
 async function fieldlogErrorDetail(res) {
   const text = await res.text().catch(() => "");
   let detail = text;
@@ -1057,7 +1065,7 @@ const TOOLS = [
     // entries 列，不能 UPDATE、不能 DELETE，程式碼裡也確實沒有任何 UPDATE/DELETE 語句
     // 碰得到 entries／attachments／folders。改內容、刪東西一律要回隨身記前台自己動手。
     name: "create_fieldlog_entry",
-    description: "在隨身記新增一筆記事（只能新增一筆全新的記事，不會修改或刪除任何既有內容）。適合在對話中臨時想記一件事、或幫忙把討論的重點存下來。可選填 folder_id 直接分類（先用 list_fieldlog_folders 查 id）；不填就留在待分類，之後使用者自己在 App 裡分類。",
+    description: "在隨身記新增一筆記事（只能新增一筆全新的記事，不會修改或刪除任何既有內容）。適合在對話中臨時想記一件事、或幫忙把討論的重點存下來。可選填 folder_id 直接分類（先用 list_fieldlog_folders 查 id）；不填時由關鍵字分類（兩個分類代理人交叉核對）自動貼關鍵字並放進資料夾；只在工作日執行，非工作日留到下一個工作日。",
     inputSchema: {
       type: "object",
       properties: {
@@ -1086,7 +1094,23 @@ const TOOLS = [
       await env.DB_FIELDLOG.prepare(
         "INSERT INTO history (entry_id, folder_id, action, detail, created_at) VALUES (?, ?, ?, ?, ?)"
       ).bind(entryId, wantFolderId, "新增紀錄", `${title}（透過 MCP／claude.ai 新增）`, now()).run();
-      return `已新增 [entry ${entryId}] ${title}${folder ? `，分類到「${folder.name}」（${folder.type}）` : "，目前在待分類，之後可在 App 裡分類"}。`;
+      // v262：沒指定資料夾的，立刻交給關鍵字分類（工作日才跑；非工作日留給下一個工作日的排程）
+      let filed = "";
+      if (!folder && env.FIELDLOG) {
+        try {
+          const u = new URL("https://fieldlog.internal/api/keywords/file");
+          u.searchParams.set("pin", (env.FIELD_PIN || "").trim());
+          const res = await env.FIELDLOG.fetch(u.toString(), {
+            method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ entry_ids: [entryId] }),
+          });
+          const data = await res.json().catch(() => ({}));
+          const r = data.results?.[0];
+          if (data.skipped) filed = `；${data.skipped}，下一個工作日自動分類`;
+          else if (r?.moved && r.folder) filed = `；已依關鍵字（${(r.effective || []).map((k) => k.name).join("、")}）放進「${r.folder.path}」`;
+          else if (r?.ok) filed = "；關鍵字分類判斷不出資料夾，先留在待分類";
+        } catch { /* 分類失敗不影響新增 */ }
+      }
+      return `已新增 [entry ${entryId}] ${title}${folder ? `，分類到「${folder.name}」（${folder.type}）` : "，目前在待分類"}${filed}。`;
     },
   },
   {
@@ -1499,6 +1523,81 @@ const TOOLS = [
   // 全部透過 FIELDLOG Service Binding 打 fieldlog 自己既有的 PUT／DELETE
   // /api/folders、/api/entries，重用同一套已經上線、有巢狀深度檢查／防
   // 循環／歷史紀錄的邏輯，這裡不重寫一份會分歧的版本。
+  // ---- v262 關鍵字特徵分類（詞典管理員排名、單筆關鍵字、手動分類）----
+  {
+    name: "keyword_ranking",
+    description: "查隨身記關鍵字詞典的排名（詞典管理員的統計）：最近 7／30／90／365 天各關鍵字掛在幾筆記事，常出現的排前面。使用者問「最近最常出現哪些關鍵字」「這個月忙什麼主題」時用。days 不給＝四個期間都回。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        days: { type: "number", enum: [7, 30, 90, 365], description: "選填：期間天數" },
+        limit: { type: "number", description: "每個期間最多幾個（預設 20，上限 100）" },
+      },
+    },
+    async handler(env, args) {
+      const u = new URL("https://fieldlog.internal/api/keywords/ranking");
+      u.searchParams.set("pin", (env.FIELD_PIN || "").trim());
+      if (args.days) u.searchParams.set("days", String(Number(args.days)));
+      u.searchParams.set("limit", String(Math.min(100, Math.max(1, Number(args.limit) || 20))));
+      const res = await fieldlogApi(env, u);
+      const data = await res.json();
+      const lines = [];
+      for (const [days, list] of Object.entries(data.ranking || {})) {
+        lines.push(`## 最近 ${days} 天`);
+        lines.push(list.length ? list.map((r) => `${r.rank}. ${r.name}（${r.count} 筆${r.type ? `，${r.type}` : ""}）`).join("\n") : "（沒有資料）");
+      }
+      return lines.join("\n");
+    },
+  },
+  {
+    name: "get_entry_keywords",
+    description: "查一筆隨身記記事被貼了哪些關鍵字：生效（兩個分類代理人都選到、使用者明確指定或原資料夾）、待確認（只有一個代理人選到）、候選（詞典還沒有的新詞），以及主關鍵字。",
+    inputSchema: {
+      type: "object",
+      properties: { entry_id: { type: "number", description: "entry id" } },
+      required: ["entry_id"],
+    },
+    async handler(env, args) {
+      const entryId = Number(args.entry_id || 0);
+      if (!entryId) throw new Error("entry_id 為必填");
+      const u = new URL(`https://fieldlog.internal/api/entries/${entryId}/keywords`);
+      u.searchParams.set("pin", (env.FIELD_PIN || "").trim());
+      const data = await (await fieldlogApi(env, u)).json();
+      const label = { effective: "生效", pending: "待確認", candidate: "候選" };
+      const list = data.keywords || [];
+      if (!list.length) return `[entry ${entryId}] 還沒有關鍵字。`;
+      return list.map((k) => `- ${k.is_primary ? "★ " : ""}${k.name}｜${label[k.state] || k.state}｜來源 ${k.source}${k.evidence ? `｜${k.evidence}` : ""}`).join("\n");
+    },
+  },
+  {
+    name: "run_keyword_filing",
+    description: "對指定的隨身記記事執行關鍵字分類：兩個分類代理人（詞典派、語意派）交叉核對後貼關鍵字，再依資料夾對應放進傳統資料夾（只搬待分類或沒有資料夾的記事）。不給 entry_ids＝處理全部待分類。dry_run=true 只回判斷結果、不寫入。這是使用者明確要求的手動執行，不受工作日限制。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        entry_ids: { type: "array", items: { type: "number" }, description: "選填：要分類的 entry id（最多 25 筆）" },
+        dry_run: { type: "boolean", description: "選填：true＝只試算不寫入" },
+      },
+    },
+    async handler(env, args) {
+      const u = new URL("https://fieldlog.internal/api/keywords/file");
+      u.searchParams.set("pin", (env.FIELD_PIN || "").trim());
+      const res = await fieldlogApi(env, u, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ entry_ids: Array.isArray(args.entry_ids) ? args.entry_ids : undefined, dry_run: !!args.dry_run, manual: true }),
+      });
+      const data = await res.json();
+      const lines = [`${args.dry_run ? "試算" : "已執行"}：${data.checked || 0} 筆，搬動 ${data.moved || 0} 筆，失敗 ${data.errors || 0} 筆。`];
+      for (const r of data.results || []) {
+        if (!r.ok) { lines.push(`- [entry ${r.entry_id}] 失敗：${r.error}`); continue; }
+        const eff = (r.effective || []).map((k) => `${k.primary ? "★" : ""}${k.name}`).join("、") || "無";
+        const pend = (r.pending || []).map((k) => k.name).join("、");
+        lines.push(`- [entry ${r.entry_id}] ${r.title}｜生效：${eff}${pend ? `｜待確認：${pend}` : ""}${r.candidates?.length ? `｜候選：${r.candidates.join("、")}` : ""}｜資料夾：${r.folder ? r.folder.path : `未定（${r.folder_reason}）`}${r.moved ? "（已搬入）" : ""}${r.notes?.length ? `｜${r.notes.join("；")}` : ""}`);
+      }
+      return lines.join("\n");
+    },
+  },
   // v222：fieldlog 會擋 fieldlog.internal 來的 POST /folders，AI 一律走這支。
   // v238：建議或直接建立，由使用者在隨身記首頁的「AI 新增資料夾」模式決定。
   {
@@ -1904,6 +2003,7 @@ const WRITE_TOOL_NAMES = new Set([
   "suggest_folder",
   "delete_entry",
   "restore_from_trash",
+  "run_keyword_filing",
 ]);
 
 // ChatGPT 的 Plugin 掃描器不只讀 MCP 的 name/description/inputSchema；
@@ -1944,6 +2044,9 @@ const TOOL_TITLES = {
   get_fieldlog_image_base64: "取得圖片 Base64",
   image_probe: "檢查圖片資訊",
   pdca_usage_stats: "PDCA 網站使用統計",
+  keyword_ranking: "關鍵字排名",
+  get_entry_keywords: "查詢記事關鍵字",
+  run_keyword_filing: "執行關鍵字分類",
 };
 
 function publicToolDefinition(tool, request) {
@@ -2011,7 +2114,8 @@ async function handleMcp(request, env, auth = {}) {
         " category 是「色系分組」（project／qa_reg／literature／training／admin／misc），跟既有的 type（活動性質，例如「參展／實驗／會議」）是兩個不同的欄位，回應裡提到這兩者時不要混為一談。" +
         " 檢索建議：search_* 查不到不代表沒有這份資料，可能只是關鍵字沒猜對——先用 list_fieldlog_folders／list_fieldlog_entries／list_attachments／list_exhibitor_files 直接看資料夾或展商底下實際有什麼（檔名通常就足以判斷），再決定要不要細看，不要一開始就反覆猜詞；確定是慣用語沒對上時用 add_synonym 當場補一組。" +
         " 照片可以直接看，不是只能讀擷取出來的文字：用 get_fieldlog_image 把照片本身取回來（斷面、外觀不良、現場照這種「文字描述不出來」的東西一定要看圖再判斷，光讀 ocr_text 會漏掉重點）；不確定值不值得取就先用 image_probe 看尺寸與類型。組內嵌照片的 HTML 報告請用 get_fieldlog_image_base64 拿純文字 base64，不要用 get_fieldlog_image 的圖片內容硬抄。" +
-        " 引用紀律：回應裡標示「AI 深度解析」的段落是 AI 產出的整理／推論，不是現場原始紀錄，引用前要回原始內容或來源連結確認；懷疑外部知識庫資料過時就先用 sync_status 查最後同步時間。",
+        " 引用紀律：回應裡標示「AI 深度解析」的段落是 AI 產出的整理／推論，不是現場原始紀錄，引用前要回原始內容或來源連結確認；懷疑外部知識庫資料過時就先用 sync_status 查最後同步時間。" +
+        " 關鍵字分類：記事會被貼上關鍵字（詞典派與語意派兩個代理人交叉核對），資料夾位置由關鍵字推導；問「最近常出現哪些關鍵字」用 keyword_ranking，看單筆用 get_entry_keywords，使用者要求手動分類用 run_keyword_filing。",
     });
   }
   if (method.startsWith("notifications/")) return new Response(null, { status: 202, headers: CORS_HEADERS });
