@@ -3,8 +3,8 @@
  *
  * 分類的單位從「資料夾」改成「關鍵字」，資料夾變成關鍵字的投影：
  * - 代理人一（詞典派）：用詞典裡已知的關鍵字與別名比對記事，再參考內容相似的舊記事已確認的關鍵字。
- * - 代理人二（語意派）：語言模型讀全文，獨立挑關鍵字；詞典沒有的新詞只進「候選」。
- * - 交叉核對：兩邊都選到（或使用者用 #關鍵字 明確指定）才生效；只有一邊選到的先掛上、標待確認。
+ * - 語意 AI（降級）：只提出詞典沒有的新詞，進「候選」，不參與分類決定（2026-12-12 改為單一代理人）。
+ * - 判定：詞典命中且可單獨決定分類的詞生效；太短或泛用的詞、相似記事的詞只當輔助；【AI彙整】沿用原記事的資料夾。
  * - 傳統目錄（代理人一兼任）：依「資料夾對應」把記事放進資料夾，資料夾位置由關鍵字推導。
  * - 詞典管理員：固定統計程式，算 7／30／90／365 天的關鍵字排名，供關鍵字目錄排序與 MCP 查詢。
  * - 三個代理人只在工作日（台灣週一至週五、非國定假日）自動執行。
@@ -109,7 +109,7 @@ export function agent1Match({ title = "", filenames = [], bodyHead = "", explici
   return hits.sort((a, b) => b.score - a.score);
 }
 
-// ---------------------------------------------------------------- 代理人二
+// ---------------------------------------------------------------- 語意 AI（只提新詞）
 
 export function agent2Messages({ title = "", text = "", dictNames = [] }) {
   return [
@@ -137,7 +137,7 @@ function parseJsonLoose(raw) {
   try { return JSON.parse(match[0]); } catch { return null; }
 }
 
-/** 清理代理人二的輸出：詞典詞要對得上詞典（名稱或別名），新詞要是有用的具體名稱 */
+/** 清理語意 AI 的輸出：詞典詞要對得上詞典（名稱或別名），新詞要是有用的具體名稱 */
 export function parseAgent2(raw, dict) {
   const data = parseJsonLoose(raw) || {};
   const byKey = new Map();
@@ -166,37 +166,56 @@ export function parseAgent2(raw, dict) {
   return { picks: [...picks.values()].slice(0, AGENT2_MAX_PICKS), fresh: [...fresh.values()] };
 }
 
-// ---------------------------------------------------------------- 交叉核對與傳統目錄
+// ---------------------------------------------------------------- 判定與傳統目錄
 
 /**
- * 交叉核對（純函式）。agent1／agent2：[{id, score|salience, explicit?}]；dict：Map(id → {solo_ok, rank})。
+ * 單一分類代理人（詞典派）的判定（純函式，2026-12-12 改版：不再交叉核對）。
+ * hits：詞典比對結果 [{id, score, explicit, matched}]；refs：相似記事的關鍵字（只當參考）；
+ * inherited：原記事已生效的關鍵字 id；dict：Map(id → {solo_ok, rank})。
  * - 明確指定 → 生效（explicit）
- * - 兩邊都選到 → 生效（both）
- * - 只有一邊選到 → 待確認（agent1／agent2）
- * 主關鍵字：生效的詞裡，明確指定優先，其次代理人二的 salience、代理人一分數、排名。
+ * - 原記事的關鍵字 → 生效（source）
+ * - 詞典命中、且可單獨決定分類 → 生效（agent1）
+ * - 命中但太短或泛用（管理、錄音…）、或只來自相似記事 → 輔助（pending），不單獨決定資料夾
+ * 主關鍵字：生效詞裡明確指定優先，其次命中分數（標題命中較高）、詞典排名。
  */
-export function crossCheck({ agent1 = [], agent2 = [], dict = new Map() }) {
-  const a1 = new Map(agent1.map((h) => [Number(h.id), h]));
-  const a2 = new Map(agent2.map((h) => [Number(h.id), h]));
-  const out = [];
-  for (const id of new Set([...a1.keys(), ...a2.keys()])) {
-    const h1 = a1.get(id), h2 = a2.get(id);
-    let state = "pending", source = h1 ? "agent1" : "agent2";
-    if (h1?.explicit) { state = "effective"; source = "explicit"; }
-    else if (h1 && h2) { state = "effective"; source = "both"; }
-    out.push({
-      id, state, source, agent1: h1 ? 1 : 0, agent2: h2 ? 1 : 0,
-      salience: h2?.salience || (h1 ? 1 : 0), score: h1?.score || 0,
-      evidence: h2?.evidence || (h1?.matched ? `比對到「${h1.matched}」` : ""),
-      confidence: state === "effective" ? (source === "explicit" ? 1 : 0.9) : 0.5,
-    });
+export function decideKeywords({ hits = [], refs = [], inherited = [], dict = new Map() }) {
+  const out = new Map();
+  const put = (k) => {
+    const prev = out.get(k.id);
+    if (!prev || (prev.state !== "effective" && k.state === "effective") || (prev.state === k.state && k.score > prev.score)) out.set(k.id, k);
+  };
+  for (const h of hits) {
+    const id = Number(h.id);
+    const solo = !!dict.get(id)?.solo_ok;
+    const state = h.explicit || solo ? "effective" : "pending";
+    put({ id, state, source: h.explicit ? "explicit" : "agent1", agent1: 1, agent2: 0, salience: h.explicit ? 3 : (h.score >= 3 ? 3 : 2),
+      score: Number(h.score) || 0, evidence: h.matched ? `比對到「${h.matched}」` : "", confidence: h.explicit ? 1 : (state === "effective" ? 0.9 : 0.5) });
   }
+  for (const id0 of inherited) {
+    const id = Number(id0);
+    if (!dict.has(id)) continue;
+    put({ id, state: "effective", source: "source", agent1: 1, agent2: 0, salience: 2, score: 1.5, evidence: "沿用原記事", confidence: 0.9 });
+  }
+  for (const r of refs) {
+    const id = Number(r.id);
+    if (out.has(id) || !dict.has(id)) continue;
+    out.set(id, { id, state: "pending", source: "neighbor", agent1: 1, agent2: 0, salience: 1, score: Number(r.score) || 0,
+      evidence: r.matched || "相似記事", confidence: 0.5 });
+  }
+  const list = [...out.values()];
   const rankOf = (id) => Number(dict.get(id)?.rank || 1e9);
-  const effective = out.filter((k) => k.state === "effective")
-    .sort((a, b) => (b.source === "explicit") - (a.source === "explicit") || b.salience - a.salience || b.score - a.score || rankOf(a.id) - rankOf(b.id));
+  const effective = list.filter((k) => k.state === "effective")
+    .sort((a, b) => (b.source === "explicit") - (a.source === "explicit") || b.score - a.score || rankOf(a.id) - rankOf(b.id));
   const primary = effective[0]?.id || null;
-  for (const k of out) k.primary = k.id === primary ? 1 : 0;
-  return { keywords: out, primary };
+  for (const k of list) k.primary = k.id === primary ? 1 : 0;
+  return { keywords: list, primary };
+}
+
+/** 【AI彙整】記事內文開頭會寫「引用前請回原記事（entry 794」；找出原記事 id */
+export function sourceEntryId(title = "", body = "") {
+  if (!/^\s*【AI彙整】/.test(String(title))) return null;
+  const m = String(body).slice(0, 400).match(/原記事[（(]\s*entry\s*(\d+)/i);
+  return m ? Number(m[1]) : null;
 }
 
 /**
@@ -219,7 +238,7 @@ export function placeFolder({ folders = [], maps = [], effective = new Set(), pr
     const own = (kwOf.get(id) || []).filter((k) => effective.has(k));
     if (!own.length) continue;
     let score = 2 * own.length + (own.includes(Number(primary)) ? 3 : 0);
-    // 同分時的第一層判斷：只有一個代理人選到的關鍵字（待確認）也對得上這個資料夾或它的上層
+    // 同分時的第一層判斷：輔助關鍵字也對得上這個資料夾或它的上層
     let hint = (kwOf.get(id) || []).filter((k) => pending.has(k)).length;
     let depth = 0;
     const seen = new Set([id]);
@@ -231,7 +250,7 @@ export function placeFolder({ folders = [], maps = [], effective = new Set(), pr
     }
     ranked.push({ folderId: id, score, depth, hint, size: Number(sizes.get(id) || 0) });
   }
-  // 同名資料夾（例如兩個「檢體針」）會同分：先看待確認關鍵字，再看資料夾（含子資料夾）已有幾筆記事，
+  // 同名資料夾（例如兩個「檢體針」）會同分：先看輔助關鍵字，再看資料夾（含子資料夾）已有幾筆記事，
   // 記事多的是常用的那一個
   ranked.sort((a, b) => b.score - a.score || b.depth - a.depth || b.hint - a.hint || b.size - a.size);
   if (!ranked.length) return { folderId: null, reason: "沒有符合的資料夾對應" };
@@ -240,7 +259,7 @@ export function placeFolder({ folders = [], maps = [], effective = new Set(), pr
     return { folderId: null, reason: "有兩個以上資料夾同分，留待檢討" };
   }
   const tie = second && second.score === first.score && second.depth === first.depth;
-  const why = !tie ? "" : second.hint !== first.hint ? "；同分時依待確認關鍵字" : `；同分時選記事較多的資料夾（${first.size} 對 ${second.size} 筆）`;
+  const why = !tie ? "" : second.hint !== first.hint ? "；同分時依輔助關鍵字" : `；同分時選記事較多的資料夾（${first.size} 對 ${second.size} 筆）`;
   return { folderId: first.folderId, reason: `關鍵字對應分數 ${first.score}${why}` };
 }
 
@@ -372,7 +391,7 @@ async function neighborKeywords(env, runAi, text, entryId) {
 }
 
 /**
- * 替一筆記事跑完整流程：代理人一＋代理人二 → 交叉核對 → 寫入 entry_keywords → 傳統目錄。
+ * 替一筆記事跑完整流程：詞典比對（＋相似記事、原記事）→ 判定 → 寫入 entry_keywords → 傳統目錄；語意 AI 只提新詞。
  * 只搬「待分類」或沒有資料夾的記事；使用者自己放的位置不動（moveAny 例外，給之後的整體搬遷用）。
  */
 export async function fileEntryByKeywords(env, { entryId, runAi, logHistory, stamp, dryRun = false, moveAny = false, ctx = null }) {
@@ -395,33 +414,45 @@ export async function fileEntryByKeywords(env, { entryId, runAi, logHistory, sta
     }
   }
 
-  const agent1 = agent1Match({ title: entry.title || "", filenames: material.filenames, bodyHead: material.head, explicit }, c.dict);
-  try {
-    for (const n of await neighborKeywords(env, runAi, `${entry.title || ""}\n${material.full}`, entryId)) {
-      if (c.meta.has(n.id) && !agent1.some((h) => h.id === n.id)) agent1.push(n);
-    }
-  } catch { /* 向量失敗不擋分類 */ }
+  const hits = agent1Match({ title: entry.title || "", filenames: material.filenames, bodyHead: material.head, explicit }, c.dict);
+  let refs = [];
+  try { refs = await neighborKeywords(env, runAi, `${entry.title || ""}\n${material.full}`, entryId); } catch { /* 向量失敗不擋分類 */ }
 
-  let agent2 = { picks: [], fresh: [] };
-  let agent2Error = "";
+  // 原記事規則：【AI彙整】跟著原記事的資料夾與關鍵字（原記事的位置多半是使用者自己放的）
+  let source = null;
+  let inherited = [];
+  const srcId = sourceEntryId(entry.title || "", material.body);
+  if (srcId && srcId !== Number(entryId)) {
+    source = await db.prepare("SELECT id, folder_id FROM entries WHERE id = ? AND COALESCE(deleted_at, '') = ''").bind(srcId).first();
+    if (source) {
+      inherited = rows(await db.prepare("SELECT keyword_id FROM entry_keywords WHERE entry_id = ? AND state = 'effective'").bind(srcId).all())
+        .map((r) => Number(r.keyword_id));
+    }
+  }
+
+  // 語意 AI 只提詞典沒有的新詞（進候選），不參與分類決定
+  let fresh = [];
+  let aiError = "";
   if (runAi) {
     try {
       const result = await runAi(KEYWORD_MODEL, {
         messages: agent2Messages({ title: entry.title || "", text: material.full, dictNames: c.dictNamesForAi }),
         temperature: 0, max_tokens: 700, ...NO_THINKING,
       });
-      agent2 = parseAgent2(aiText(result) || result?.response, c.dict);
+      fresh = parseAgent2(aiText(result) || result?.response, c.dict).fresh;
     } catch (err) {
-      agent2Error = `代理人二失敗：${err?.message || err}`;
+      aiError = `新詞建議失敗：${err?.message || err}`;
     }
   }
 
-  // 只有一邊選到、而且這個詞不能單獨決定分類的，不掛上（避免「管理」「錄音」重演誤判）
-  const { keywords, primary } = crossCheck({ agent1, agent2: agent2.picks, dict: c.meta });
-  const kept = keywords.filter((k) => k.state === "effective" || c.meta.get(k.id)?.solo_ok);
+  const { keywords: kept, primary } = decideKeywords({ hits, refs, inherited, dict: c.meta });
   const effective = new Set(kept.filter((k) => k.state === "effective").map((k) => k.id));
   const pendingIds = new Set(kept.filter((k) => k.state === "pending").map((k) => k.id));
-  const placement = placeFolder({ folders: c.folders, maps: c.maps, effective, primary, pending: pendingIds, sizes: c.sizes });
+  let placement = placeFolder({ folders: c.folders, maps: c.maps, effective, primary, pending: pendingIds, sizes: c.sizes });
+  const srcFolder = source?.folder_id ? Number(source.folder_id) : null;
+  if (srcFolder && srcFolder !== c.stagingId && c.folders.some((f) => Number(f.id) === srcFolder)) {
+    placement = { folderId: srcFolder, reason: `沿用原記事 entry ${source.id} 的資料夾` };
+  }
 
   const nameOf = (id) => c.meta.get(id)?.name || String(id);
   const report = {
@@ -430,11 +461,11 @@ export async function fileEntryByKeywords(env, { entryId, runAi, logHistory, sta
     ok: true,
     effective: kept.filter((k) => k.state === "effective").map((k) => ({ name: nameOf(k.id), source: k.source, primary: !!k.primary })),
     pending: kept.filter((k) => k.state === "pending").map((k) => ({ name: nameOf(k.id), source: k.source })),
-    candidates: agent2.fresh.map((f) => f.name),
+    candidates: fresh.map((f) => f.name),
     folder: placement.folderId ? { id: placement.folderId, path: c.pathOf(placement.folderId) } : null,
     folder_reason: placement.reason,
     moved: false,
-    notes: agent2Error ? [agent2Error] : [],
+    notes: aiError ? [aiError] : [],
   };
   if (dryRun) return report;
 
@@ -449,7 +480,7 @@ export async function fileEntryByKeywords(env, { entryId, runAi, logHistory, sta
     await db.prepare("INSERT INTO keyword_events (entry_id, keyword_id, action, source, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)")
       .bind(entryId, k.id, k.state === "effective" ? "tag" : "tag_pending", k.source, k.evidence.slice(0, 120), stamp).run();
   }
-  for (const f of agent2.fresh) {
+  for (const f of fresh) {
     const id = await upsertKeyword(db, { name: f.name, type: f.type, status: "candidate", source: "ai", stamp });
     if (!id) continue;
     await db.prepare(

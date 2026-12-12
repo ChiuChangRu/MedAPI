@@ -7,8 +7,8 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
 import {
-  KEYWORD_MODEL, agent1Match, crossCheck, explicitTags, isWorkday, keywordRanking, parseAgent2,
-  placeFolder, runKeywordFiling, soloAllowed, taipeiDay,
+  KEYWORD_MODEL, agent1Match, decideKeywords, explicitTags, isWorkday, keywordRanking, parseAgent2,
+  placeFolder, runKeywordFiling, soloAllowed, sourceEntryId, taipeiDay,
 } from "../fieldlog/src/lib/keywords.js";
 import { ensureSchema, resetSchemaCacheForTests } from "../fieldlog/src/lib/schema.js";
 
@@ -94,14 +94,23 @@ test("代理人二：詞典詞對應 id，新詞只當候選，一般詞丟掉",
   assert.deepEqual(out.fresh.map((f) => f.name), ["Synergy Surgical"]);
 });
 
-test("交叉核對：兩邊都選到才生效，只有一邊的待確認", () => {
-  const { keywords, primary } = crossCheck({
-    agent1: [{ id: 1, score: 3 }, { id: 2, score: 1 }],
-    agent2: [{ id: 1, salience: 3 }, { id: 3, salience: 2 }],
+test("單一代理人判定：可單獨決定的詞生效，泛用詞與相似記事只當輔助，原記事關鍵字生效", () => {
+  const dict = new Map([[1, { solo_ok: true }], [2, { solo_ok: false }], [3, { solo_ok: true }], [4, { solo_ok: true }]]);
+  const { keywords, primary } = decideKeywords({
+    hits: [{ id: 1, score: 3.5, matched: "檢體針" }, { id: 2, score: 1.5, matched: "錄音" }],
+    refs: [{ id: 3, score: 1 }], inherited: [4], dict,
   });
   const state = Object.fromEntries(keywords.map((k) => [k.id, `${k.state}:${k.source}`]));
-  assert.deepEqual(state, { 1: "effective:both", 2: "pending:agent1", 3: "pending:agent2" });
+  assert.deepEqual(state, { 1: "effective:agent1", 2: "pending:agent1", 3: "pending:neighbor", 4: "effective:source" });
   assert.equal(primary, 1);
+  const explicit = decideKeywords({ hits: [{ id: 2, score: 10, explicit: true }], dict });
+  assert.equal(explicit.keywords[0].state, "effective", "明確指定的泛用詞也生效");
+});
+
+test("【AI彙整】找得到原記事 id；一般記事不算", () => {
+  assert.equal(sourceEntryId("【AI彙整】錄音 11/24", "⚠ AI 自動彙整，非原始紀錄，引用前請回原記事（entry 875）確認。"), 875);
+  assert.equal(sourceEntryId("【AI彙整】檢體臻臨時會議", "引用前請回原記事（entry 794「檢體臻臨時會議」）確認"), 794);
+  assert.equal(sourceEntryId("會議紀錄", "原記事（entry 875）"), null);
 });
 
 test("傳統目錄：上層關鍵字也命中的較深資料夾勝出；同名資料夾分不出來就回 null", () => {
@@ -132,7 +141,7 @@ test("同名資料夾同分：先看待確認關鍵字，再選記事較多的�
   assert.equal(c.folderId, null, "完全分不出來時仍留待檢討");
 });
 
-test("整套流程：資料夾轉成關鍵字、交叉核對後搬進資料夾、分不出來的留在待分類", async () => {
+test("整套流程：資料夾轉成關鍵字、詞典派判定後搬進資料夾、分不出來的留在待分類", async () => {
   const db = await seed();
   const ai = fakeAi({
     "比對品購買": { keywords: [{ name: "檢體針", salience: 3 }, { name: "比對品", salience: 3 }], new: [{ name: "Synergy Surgical", type: "廠商" }] },
@@ -145,12 +154,12 @@ test("整套流程：資料夾轉成關鍵字、交叉核對後搬進資料夾�
   });
   assert.equal(out.checked, 3);
   const byId = Object.fromEntries(out.results.map((r) => [r.entry_id, r]));
-  // 比對品購買：兩派都選到檢體針、比對品 → 搬到 檢體針／比對品
+  // 比對品購買：詞典命中檢體針、比對品 → 搬到 檢體針／比對品
   assert.equal(byId[10].moved, true);
   assert.equal(byId[10].folder.id, 2);
   assert.deepEqual(byId[10].candidates, ["Synergy Surgical"]);
   assert.equal(db.sqlite.prepare("SELECT folder_id FROM entries WHERE id = 10").get().folder_id, 2);
-  // 錄音：兩派都選到「錄音」也分不出是哪個錄音資料夾 → 放進待分類
+  // 錄音：「錄音」是泛用詞，只當輔助 → 判斷不出資料夾，放進待分類
   assert.equal(byId[11].moved, false);
   assert.equal(db.sqlite.prepare("SELECT folder_id FROM entries WHERE id = 11").get().folder_id, 9);
   // 明確指定 #週會 → 直接生效並搬到週會
@@ -165,6 +174,17 @@ test("整套流程：資料夾轉成關鍵字、交叉核對後搬進資料夾�
   assert.ok(history.some(([id, , action]) => id === 10 && action === "關鍵字自動分類"));
   // 流水帳
   assert.ok(db.sqlite.prepare("SELECT COUNT(*) AS n FROM keyword_events WHERE action = 'move'").get().n >= 2);
+});
+
+test("原記事規則：【AI彙整】跟著原記事的資料夾，即使詞典沒有命中", async () => {
+  const db = await seed();
+  const q = (sql, ...a) => db.sqlite.prepare(sql).run(...a);
+  q("INSERT INTO entries (id, folder_id, title, fields_json, body, body_format, created_at) VALUES (20, 5, '主管課程錄音', '{}', '', 'html', '2026-12-01 00:00:00Z')");
+  q("INSERT INTO entries (id, folder_id, title, fields_json, body, body_format, created_at) VALUES (21, NULL, '【AI彙整】錄音 11/24', '{}', '⚠ AI 自動彙整，引用前請回原記事（entry 20）確認。領導力課程', 'markdown', '2026-12-02 00:00:00Z')");
+  const out = await runKeywordFiling({ DB: db }, { stamp: "2026-12-14 02:00:00Z", runAi: fakeAi({}).run, entryIds: [21] });
+  assert.equal(out.results[0].folder.id, 5);
+  assert.match(out.results[0].folder_reason, /原記事 entry 20/);
+  assert.equal(db.sqlite.prepare("SELECT folder_id FROM entries WHERE id = 21").get().folder_id, 5);
 });
 
 test("試跑模式不寫入任何資料", async () => {

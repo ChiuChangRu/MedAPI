@@ -77,7 +77,7 @@ function at(iso) { mock.timers.enable({ apis: ["Date"], now: Date.parse(iso) });
 const MONDAY = "2026-12-14T03:00:00Z"; // 台灣週一 11:00
 const SATURDAY = "2026-12-12T03:00:00Z"; // 台灣週六 11:00
 
-test("錄音：附件改成「日期_主題」、預設標題換成主題、兩個代理人都選到的關鍵字決定資料夾並可復原", async (t) => {
+test("錄音：附件改成「日期_主題」、預設標題換成主題、詞典派命中的關鍵字決定資料夾並可復原", async (t) => {
   at(MONDAY); t.after(() => mock.timers.reset());
   resetSchemaCacheForTests();
   const db = d1(); await seed(db);
@@ -89,7 +89,7 @@ test("錄音：附件改成「日期_主題」、預設標題換成主題、兩�
   assert.equal(r.body.renamed[0].to, "20261116_廠商拜訪訪談.webm");
   assert.equal(r.body.moved.folder_id, 2, JSON.stringify(r.body));
   assert.equal(r.body.moved.path, "檢體針 ／ 廠商拜訪");
-  assert.deepEqual(r.body.keywords.effective.map((k) => k.source), ["both", "both"]);
+  assert.deepEqual(r.body.keywords.effective.map((k) => k.source), ["agent1", "agent1"]);
   const entry = db.sqlite.prepare("SELECT * FROM entries WHERE id = 10").get();
   assert.equal(entry.folder_id, 2);
   assert.equal(entry.title, "廠商拜訪訪談");
@@ -119,15 +119,16 @@ test("非工作日：只改名，不分類，留在待分類等下一個工作�
   assert.equal(db.sqlite.prepare("SELECT folder_id FROM entries WHERE id = 10").get().folder_id, 6);
 });
 
-test("只有一個代理人選到時不搬，留在待分類", async (t) => {
+test("詞典沒有命中時不搬，留在待分類（語意 AI 選的詞不算數）", async (t) => {
   at(MONDAY); t.after(() => mock.timers.reset());
   resetSchemaCacheForTests();
   const db = d1(); await seed(db);
-  const r = await call({ DB: db, AI: fakeAi({ move: null }) }, "/entries/10/auto-organize");
+  db.sqlite.prepare("UPDATE attachments SET transcript = '今天拜訪一家廠商，聊一聊' WHERE id = 20").run();
+  const r = await call({ DB: db, AI: fakeAi({ subject: "午後閒聊", move: { keywords: [{ name: "檢體針" }, { name: "廠商拜訪" }] } }) }, "/entries/10/auto-organize");
   assert.equal(r.status, 200);
   assert.equal(r.body.moved, null);
   assert.equal(db.sqlite.prepare("SELECT folder_id FROM entries WHERE id = 10").get().folder_id, 6);
-  assert.equal(r.body.title, "廠商拜訪訪談", "改名不受影響");
+  assert.equal(r.body.title, "午後閒聊", "改名不受影響");
 });
 
 test("逐字稿還沒好：回 pending，不標記完成、不改任何東西", async () => {

@@ -1065,7 +1065,7 @@ const TOOLS = [
     // entries 列，不能 UPDATE、不能 DELETE，程式碼裡也確實沒有任何 UPDATE/DELETE 語句
     // 碰得到 entries／attachments／folders。改內容、刪東西一律要回隨身記前台自己動手。
     name: "create_fieldlog_entry",
-    description: "在隨身記新增一筆記事（只能新增一筆全新的記事，不會修改或刪除任何既有內容）。適合在對話中臨時想記一件事、或幫忙把討論的重點存下來。可選填 folder_id 直接分類（先用 list_fieldlog_folders 查 id）；不填時由關鍵字分類（兩個分類代理人交叉核對）自動貼關鍵字並放進資料夾；只在工作日執行，非工作日留到下一個工作日。",
+    description: "在隨身記新增一筆記事（只能新增一筆全新的記事，不會修改或刪除任何既有內容）。適合在對話中臨時想記一件事、或幫忙把討論的重點存下來。可選填 folder_id 直接分類（先用 list_fieldlog_folders 查 id）；不填時由關鍵字分類代理人（詞典派）自動貼關鍵字並放進資料夾；只在工作日執行，非工作日留到下一個工作日。",
     inputSchema: {
       type: "object",
       properties: {
@@ -1551,7 +1551,7 @@ const TOOLS = [
   },
   {
     name: "get_entry_keywords",
-    description: "查一筆隨身記記事被貼了哪些關鍵字：生效（兩個分類代理人都選到、使用者明確指定或原資料夾）、待確認（只有一個代理人選到）、候選（詞典還沒有的新詞），以及主關鍵字。",
+    description: "查一筆隨身記記事被貼了哪些關鍵字：生效（詞典命中、使用者明確指定、原記事或原資料夾）、輔助（太短或泛用的詞、相似記事的詞，不單獨決定資料夾）、候選（詞典還沒有的新詞），以及主關鍵字。",
     inputSchema: {
       type: "object",
       properties: { entry_id: { type: "number", description: "entry id" } },
@@ -1563,7 +1563,7 @@ const TOOLS = [
       const u = new URL(`https://fieldlog.internal/api/entries/${entryId}/keywords`);
       u.searchParams.set("pin", (env.FIELD_PIN || "").trim());
       const data = await (await fieldlogApi(env, u)).json();
-      const label = { effective: "生效", pending: "待確認", candidate: "候選" };
+      const label = { effective: "生效", pending: "輔助", candidate: "候選" };
       const list = data.keywords || [];
       if (!list.length) return `[entry ${entryId}] 還沒有關鍵字。`;
       return list.map((k) => `- ${k.is_primary ? "★ " : ""}${k.name}｜${label[k.state] || k.state}｜來源 ${k.source}${k.evidence ? `｜${k.evidence}` : ""}`).join("\n");
@@ -1571,7 +1571,7 @@ const TOOLS = [
   },
   {
     name: "run_keyword_filing",
-    description: "對指定的隨身記記事執行關鍵字分類：兩個分類代理人（詞典派、語意派）交叉核對後貼關鍵字，再依資料夾對應放進傳統資料夾（只搬待分類或沒有資料夾的記事）。不給 entry_ids＝處理全部待分類。dry_run=true 只回判斷結果、不寫入。這是使用者明確要求的手動執行，不受工作日限制。",
+    description: "對指定的隨身記記事執行關鍵字分類：分類代理人（詞典派）比對詞典貼關鍵字（【AI彙整】沿用原記事的資料夾），再依資料夾對應放進傳統資料夾（只搬待分類或沒有資料夾的記事）。不給 entry_ids＝處理全部待分類。dry_run=true 只回判斷結果、不寫入。這是使用者明確要求的手動執行，不受工作日限制。",
     inputSchema: {
       type: "object",
       properties: {
@@ -1593,7 +1593,7 @@ const TOOLS = [
         if (!r.ok) { lines.push(`- [entry ${r.entry_id}] 失敗：${r.error}`); continue; }
         const eff = (r.effective || []).map((k) => `${k.primary ? "★" : ""}${k.name}`).join("、") || "無";
         const pend = (r.pending || []).map((k) => k.name).join("、");
-        lines.push(`- [entry ${r.entry_id}] ${r.title}｜生效：${eff}${pend ? `｜待確認：${pend}` : ""}${r.candidates?.length ? `｜候選：${r.candidates.join("、")}` : ""}｜資料夾：${r.folder ? r.folder.path : `未定（${r.folder_reason}）`}${r.moved ? "（已搬入）" : ""}${r.notes?.length ? `｜${r.notes.join("；")}` : ""}`);
+        lines.push(`- [entry ${r.entry_id}] ${r.title}｜生效：${eff}${pend ? `｜輔助：${pend}` : ""}${r.candidates?.length ? `｜候選：${r.candidates.join("、")}` : ""}｜資料夾：${r.folder ? r.folder.path : `未定（${r.folder_reason}）`}${r.moved ? "（已搬入）" : ""}${r.notes?.length ? `｜${r.notes.join("；")}` : ""}`);
       }
       return lines.join("\n");
     },
@@ -2115,7 +2115,7 @@ async function handleMcp(request, env, auth = {}) {
         " 檢索建議：search_* 查不到不代表沒有這份資料，可能只是關鍵字沒猜對——先用 list_fieldlog_folders／list_fieldlog_entries／list_attachments／list_exhibitor_files 直接看資料夾或展商底下實際有什麼（檔名通常就足以判斷），再決定要不要細看，不要一開始就反覆猜詞；確定是慣用語沒對上時用 add_synonym 當場補一組。" +
         " 照片可以直接看，不是只能讀擷取出來的文字：用 get_fieldlog_image 把照片本身取回來（斷面、外觀不良、現場照這種「文字描述不出來」的東西一定要看圖再判斷，光讀 ocr_text 會漏掉重點）；不確定值不值得取就先用 image_probe 看尺寸與類型。組內嵌照片的 HTML 報告請用 get_fieldlog_image_base64 拿純文字 base64，不要用 get_fieldlog_image 的圖片內容硬抄。" +
         " 引用紀律：回應裡標示「AI 深度解析」的段落是 AI 產出的整理／推論，不是現場原始紀錄，引用前要回原始內容或來源連結確認；懷疑外部知識庫資料過時就先用 sync_status 查最後同步時間。" +
-        " 關鍵字分類：記事會被貼上關鍵字（詞典派與語意派兩個代理人交叉核對），資料夾位置由關鍵字推導；問「最近常出現哪些關鍵字」用 keyword_ranking，看單筆用 get_entry_keywords，使用者要求手動分類用 run_keyword_filing。",
+        " 關鍵字分類：記事會被貼上關鍵字（單一分類代理人：詞典派；語意 AI 只提新詞），資料夾位置由關鍵字推導；問「最近常出現哪些關鍵字」用 keyword_ranking，看單筆用 get_entry_keywords，使用者要求手動分類用 run_keyword_filing。",
     });
   }
   if (method.startsWith("notifications/")) return new Response(null, { status: 202, headers: CORS_HEADERS });
