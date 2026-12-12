@@ -1550,6 +1550,38 @@ const TOOLS = [
     },
   },
   {
+    name: "keyword_graph",
+    description: "以一個關鍵字為中心查它的關係：源頭（上位詞）、子代（下位詞，依品項／階段／事務／文件／主題五種型別分組）、旁系（共同出現最多的前 5 個）與掛這個詞的最近記事。使用者問「某主題底下有什麼」「跟某詞相關的還有哪些」時用；要往下展開就拿子代的名稱再查一次。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        keyword: { type: "string", description: "關鍵字名稱（例：檢體針）" },
+        keyword_id: { type: "number", description: "選填：關鍵字 id，給了就不用名稱" },
+      },
+    },
+    async handler(env, args) {
+      const id = Number(args.keyword_id || 0);
+      const u = new URL(id ? `https://fieldlog.internal/api/keywords/${id}/graph` : "https://fieldlog.internal/api/keywords/graph");
+      if (!id) {
+        const name = String(args.keyword || "").trim();
+        if (!name) throw new Error("keyword 或 keyword_id 至少給一個");
+        u.searchParams.set("name", name);
+      }
+      u.searchParams.set("pin", (env.FIELD_PIN || "").trim());
+      const res = await fieldlogApi(env, u);
+      const data = await res.json();
+      if (!res.ok) return data.error || "找不到這個關鍵字";
+      const fmt = (n) => `${n.name}（${n.count} 筆）`;
+      const lines = [`【${data.center.name}】${data.center.kind}｜${data.center.count} 筆記事｜id ${data.center.id}`];
+      lines.push(`源頭：${data.parents.length ? data.parents.map(fmt).join("、") : "（最上層）"}`);
+      if (data.children.length) for (const lane of data.children) lines.push(`子代・${lane.kind}：${lane.items.map((n) => `${fmt(n)}${n.has_children ? "＋" : ""}`).join("、")}`);
+      else lines.push("子代：（沒有下一層）");
+      lines.push(`旁系：${data.related.length ? data.related.map((n) => `${n.name}（共同 ${n.weight} 筆）`).join("、") : "（沒有）"}`);
+      if (data.entries.length) lines.push("最近記事：", ...data.entries.slice(0, 10).map((e) => `- [entry ${e.id}] ${e.primary ? "★ " : ""}${e.title}${e.folder_name ? `｜${e.folder_name}` : ""}`));
+      return lines.join("\n");
+    },
+  },
+  {
     name: "get_entry_keywords",
     description: "查一筆隨身記記事被貼了哪些關鍵字：生效（詞典命中、使用者明確指定、原記事或原資料夾）、輔助（太短或泛用的詞、相似記事的詞，不單獨決定資料夾）、候選（詞典還沒有的新詞），以及主關鍵字。",
     inputSchema: {
@@ -2046,6 +2078,7 @@ const TOOL_TITLES = {
   pdca_usage_stats: "PDCA 網站使用統計",
   keyword_ranking: "關鍵字排名",
   get_entry_keywords: "查詢記事關鍵字",
+  keyword_graph: "查詢關鍵字關係",
   run_keyword_filing: "執行關鍵字分類",
 };
 
@@ -2115,7 +2148,7 @@ async function handleMcp(request, env, auth = {}) {
         " 檢索建議：search_* 查不到不代表沒有這份資料，可能只是關鍵字沒猜對——先用 list_fieldlog_folders／list_fieldlog_entries／list_attachments／list_exhibitor_files 直接看資料夾或展商底下實際有什麼（檔名通常就足以判斷），再決定要不要細看，不要一開始就反覆猜詞；確定是慣用語沒對上時用 add_synonym 當場補一組。" +
         " 照片可以直接看，不是只能讀擷取出來的文字：用 get_fieldlog_image 把照片本身取回來（斷面、外觀不良、現場照這種「文字描述不出來」的東西一定要看圖再判斷，光讀 ocr_text 會漏掉重點）；不確定值不值得取就先用 image_probe 看尺寸與類型。組內嵌照片的 HTML 報告請用 get_fieldlog_image_base64 拿純文字 base64，不要用 get_fieldlog_image 的圖片內容硬抄。" +
         " 引用紀律：回應裡標示「AI 深度解析」的段落是 AI 產出的整理／推論，不是現場原始紀錄，引用前要回原始內容或來源連結確認；懷疑外部知識庫資料過時就先用 sync_status 查最後同步時間。" +
-        " 關鍵字分類：記事會被貼上關鍵字（單一分類代理人：詞典派；語意 AI 只提新詞），資料夾位置由關鍵字推導；問「最近常出現哪些關鍵字」用 keyword_ranking，看單筆用 get_entry_keywords，使用者要求手動分類用 run_keyword_filing。",
+        " 關鍵字分類：記事會被貼上關鍵字（單一分類代理人：詞典派；語意 AI 只提新詞），資料夾位置由關鍵字推導；問「最近常出現哪些關鍵字」用 keyword_ranking，看單筆用 get_entry_keywords，看某個詞的源頭／子代／旁系用 keyword_graph，使用者要求手動分類用 run_keyword_filing。",
     });
   }
   if (method.startsWith("notifications/")) return new Response(null, { status: 202, headers: CORS_HEADERS });
