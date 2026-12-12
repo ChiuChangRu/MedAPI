@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import test from "node:test";
+import test, { mock } from "node:test";
 import { readFile } from "node:fs/promises";
 
 import fieldlogWorker from "../fieldlog/src/worker.js";
@@ -72,17 +72,24 @@ async function seed(db) {
   q("INSERT INTO entries (id, folder_id, title, fields_json, body, body_format, created_at) VALUES (14, 6, '週報', '{\"_kind\":\"weekly_report\"}', '', 'html', ?)", t);
 }
 
-test("錄音：附件改成「日期_主題」、預設標題換成主題、待分類的搬到 AI 選的資料夾並可復原", async () => {
+// v262 起歸類改為關鍵字特徵分類，只在工作日執行：測試把時鐘固定在台灣時間的週一或週六
+function at(iso) { mock.timers.enable({ apis: ["Date"], now: Date.parse(iso) }); }
+const MONDAY = "2026-12-14T03:00:00Z"; // 台灣週一 11:00
+const SATURDAY = "2026-12-12T03:00:00Z"; // 台灣週六 11:00
+
+test("錄音：附件改成「日期_主題」、預設標題換成主題、兩個代理人都選到的關鍵字決定資料夾並可復原", async (t) => {
+  at(MONDAY); t.after(() => mock.timers.reset());
   resetSchemaCacheForTests();
   const db = d1(); await seed(db);
-  const ai = fakeAi({ subject: "廠商拜訪訪談", move: { folder_id: 2, new_folder: null, reason: "內容是廠商拜訪" } });
+  const ai = fakeAi({ subject: "廠商拜訪訪談", move: { keywords: [{ name: "檢體針", salience: 3 }, { name: "廠商拜訪", salience: 3 }] } });
   const r = await call({ DB: db, AI: ai }, "/entries/10/auto-organize");
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.title, "廠商拜訪訪談");
   assert.equal(r.body.title_changed, true);
   assert.equal(r.body.renamed[0].to, "20261116_廠商拜訪訪談.webm");
-  assert.equal(r.body.moved.folder_id, 2);
+  assert.equal(r.body.moved.folder_id, 2, JSON.stringify(r.body));
   assert.equal(r.body.moved.path, "檢體針 ／ 廠商拜訪");
+  assert.deepEqual(r.body.keywords.effective.map((k) => k.source), ["both", "both"]);
   const entry = db.sqlite.prepare("SELECT * FROM entries WHERE id = 10").get();
   assert.equal(entry.folder_id, 2);
   assert.equal(entry.title, "廠商拜訪訪談");
@@ -92,37 +99,28 @@ test("錄音：附件改成「日期_主題」、預設標題換成主題、待�
   assert.equal(att.original_filename, "錄音-段1.webm", "原檔名保留");
   const s = db.sqlite.prepare("SELECT * FROM filing_suggestions WHERE entry_id = 10").get();
   assert.equal(s.status, "auto_applied", "走既有的 auto_applied，列表上的復原鈕才能搬回待分類");
+  assert.equal(s.basis, "keywords");
   assert.equal(Number(s.previous_folder_id), 6);
   // 第二次呼叫不重做
   const again = await call({ DB: db, AI: ai }, "/entries/10/auto-organize");
   assert.equal(again.body.skipped, "這筆已經自動整理過");
 });
 
-test("AI 沒有明確答案時：用向量找最接近的資料夾（使用者選擇「一律搬到最接近的」）", async () => {
+test("非工作日：只改名，不分類，留在待分類等下一個工作日的排程", async (t) => {
+  at(SATURDAY); t.after(() => mock.timers.reset());
   resetSchemaCacheForTests();
   const db = d1(); await seed(db);
-  const ai = fakeAi({ move: { folder_id: null, new_folder: { name: "新資料夾", parent_id: 1 }, reason: "沒有合適的" } });
-  const VECTOR = {
-    async query() { return { matches: [{ score: 0.8, metadata: { entryId: 99 } }] }; },
-  };
-  // 向量比對到的記事 99 放在資料夾 2
-  db.sqlite.prepare("INSERT INTO entries (id, folder_id, title, fields_json, body, body_format, created_at) VALUES (99, 2, '舊拜訪', '{}', '', 'html', '2026-11-01 00:00:00Z')").run();
-  const aiWithEmbed = {
-    calls: ai.calls,
-    async run(model, input) {
-      if (model === "@cf/baai/bge-m3") return { data: [[0.1, 0.2, 0.3]] };
-      return ai.run(model, input);
-    },
-  };
-  const r = await call({ DB: db, AI: aiWithEmbed, VECTOR_INDEX: VECTOR }, "/entries/10/auto-organize");
+  const ai = fakeAi({ subject: "廠商拜訪訪談", move: { keywords: [{ name: "檢體針" }, { name: "廠商拜訪" }] } });
+  const r = await call({ DB: db, AI: ai }, "/entries/10/auto-organize");
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.equal(r.body.moved?.folder_id, 2, JSON.stringify(r.body));
-  const s = db.sqlite.prepare("SELECT confidence, reason FROM filing_suggestions WHERE entry_id = 10").get();
-  assert.ok(Number(s.confidence) < 0.5, "低信心也要記錄，方便使用者判斷要不要復原");
-  assert.match(s.reason, /最接近/);
+  assert.equal(r.body.title, "廠商拜訪訪談");
+  assert.equal(r.body.moved, null);
+  assert.ok(r.body.notes.some((n) => /不是工作日/.test(n)), JSON.stringify(r.body.notes));
+  assert.equal(db.sqlite.prepare("SELECT folder_id FROM entries WHERE id = 10").get().folder_id, 6);
 });
 
-test("沒有任何相近資料夾時留在待分類，不亂搬", async () => {
+test("只有一個代理人選到時不搬，留在待分類", async (t) => {
+  at(MONDAY); t.after(() => mock.timers.reset());
   resetSchemaCacheForTests();
   const db = d1(); await seed(db);
   const r = await call({ DB: db, AI: fakeAi({ move: null }) }, "/entries/10/auto-organize");
@@ -144,7 +142,8 @@ test("逐字稿還沒好：回 pending，不標記完成、不改任何東西", 
   assert.doesNotMatch(entry.fields_json, /_auto_organized_at/);
 });
 
-test("使用者自己放的位置不動：資料夾內錄的只改名；自己取的標題不改；週報不處理", async () => {
+test("使用者自己放的位置不動：資料夾內錄的只改名；自己取的標題不改；週報不處理", async (t) => {
+  at(MONDAY); t.after(() => mock.timers.reset());
   resetSchemaCacheForTests();
   const db = d1(); await seed(db);
   const ai = fakeAi({ subject: "會議重點", move: { folder_id: 1, reason: "x" } });

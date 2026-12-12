@@ -141,6 +141,57 @@ export const SCHEMA = [
     source TEXT DEFAULT 'rule',
     updated_at TEXT DEFAULT ''
   )`,
+  // v262 關鍵字特徵分類：記事與關鍵字（kg_entities）的對應。state＝effective（生效）／pending（只有一個代理人選到，待確認）
+  // ／candidate（詞典還沒有的新詞）；source＝explicit／both／agent1／agent2／user／folder。
+  `CREATE TABLE IF NOT EXISTS entry_keywords (
+    entry_id INTEGER NOT NULL,
+    keyword_id INTEGER NOT NULL,
+    state TEXT NOT NULL DEFAULT 'effective',
+    source TEXT NOT NULL DEFAULT '',
+    agent1 INTEGER DEFAULT 0,
+    agent2 INTEGER DEFAULT 0,
+    salience INTEGER DEFAULT 1,
+    confidence REAL DEFAULT 0,
+    evidence TEXT DEFAULT '',
+    is_primary INTEGER DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT DEFAULT '',
+    PRIMARY KEY (entry_id, keyword_id)
+  )`,
+  // 資料夾＝關鍵字的投影：每個資料夾對到一組關鍵字，記事放哪個資料夾由關鍵字推導
+  `CREATE TABLE IF NOT EXISTS folder_keyword_map (
+    folder_id INTEGER NOT NULL,
+    keyword_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (folder_id, keyword_id)
+  )`,
+  // 每一次貼、拿掉、搬動的流水帳（只新增不改），供復原與檢討代理人統計
+  `CREATE TABLE IF NOT EXISTS keyword_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id INTEGER,
+    keyword_id INTEGER,
+    action TEXT NOT NULL,
+    source TEXT DEFAULT '',
+    detail TEXT DEFAULT '',
+    created_at TEXT NOT NULL
+  )`,
+  // 詞典管理員每個工作日的排名快照（7／30／90／365 天）
+  `CREATE TABLE IF NOT EXISTS keyword_rank_snapshots (
+    date TEXT NOT NULL,
+    days INTEGER NOT NULL,
+    keyword_id INTEGER NOT NULL,
+    count INTEGER NOT NULL,
+    rank INTEGER NOT NULL,
+    PRIMARY KEY (date, days, keyword_id)
+  )`,
+  // 辦公日曆（台灣時間日期）：is_off=1 的國定假日，代理人不執行
+  `CREATE TABLE IF NOT EXISTS workday_calendar (
+    date TEXT PRIMARY KEY,
+    is_off INTEGER NOT NULL DEFAULT 1,
+    name TEXT DEFAULT ''
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_entry_keywords_keyword ON entry_keywords(keyword_id, state)`,
+  `CREATE INDEX IF NOT EXISTS idx_keyword_events_entry ON keyword_events(entry_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_kg_mentions_entry ON kg_mentions(entry_id)`,
   `CREATE INDEX IF NOT EXISTS idx_kg_relations_entry ON kg_relations(entry_id)`,
   // v257 MyLab 儀器設備：清冊與校正期限
@@ -502,6 +553,12 @@ export const MIGRATIONS = [
   `ALTER TABLE entries ADD COLUMN vector_id TEXT DEFAULT ''`,
   `ALTER TABLE entries ADD COLUMN embedding_status TEXT DEFAULT 'pending'`,
   `ALTER TABLE entries ADD COLUMN embedding_error TEXT DEFAULT ''`,
+  // v262 關鍵字詞典沿用 kg_entities：kw_status＝''（只是實體關聯圖的實體）／candidate／active／disabled；
+  // kw_source＝folder／user／ai；solo_ok＝能不能單獨決定分類（太短或太泛的詞不行）
+  `ALTER TABLE kg_entities ADD COLUMN kw_status TEXT DEFAULT ''`,
+  `ALTER TABLE kg_entities ADD COLUMN kw_source TEXT DEFAULT ''`,
+  `ALTER TABLE kg_entities ADD COLUMN solo_ok INTEGER DEFAULT 1`,
+  `CREATE INDEX IF NOT EXISTS idx_kg_entities_kw ON kg_entities(kw_status)`,
 ];
 
 // folders.category 的合法值——色系分組，見上面 MIGRATIONS 裡的說明。
