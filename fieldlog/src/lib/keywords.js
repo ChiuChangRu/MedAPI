@@ -205,7 +205,7 @@ export function crossCheck({ agent1 = [], agent2 = [], dict = new Map() }) {
  * 每個資料夾的分數＝自己的關鍵字命中（必要條件）＋上層資料夾關鍵字的命中數＋主關鍵字加分；
  * 同分取較深的；還同分＝判斷不出來（例如三個叫「錄音」的資料夾，上層都沒命中），回 null。
  */
-export function placeFolder({ folders = [], maps = [], effective = new Set(), primary = null }) {
+export function placeFolder({ folders = [], maps = [], effective = new Set(), primary = null, pending = new Set(), sizes = new Map() }) {
   const parentOf = new Map(folders.map((f) => [Number(f.id), f.parent_id ? Number(f.parent_id) : null]));
   const kwOf = new Map();
   for (const m of maps) {
@@ -219,22 +219,29 @@ export function placeFolder({ folders = [], maps = [], effective = new Set(), pr
     const own = (kwOf.get(id) || []).filter((k) => effective.has(k));
     if (!own.length) continue;
     let score = 2 * own.length + (own.includes(Number(primary)) ? 3 : 0);
+    // 同分時的第一層判斷：只有一個代理人選到的關鍵字（待確認）也對得上這個資料夾或它的上層
+    let hint = (kwOf.get(id) || []).filter((k) => pending.has(k)).length;
     let depth = 0;
     const seen = new Set([id]);
     for (let p = parentOf.get(id); p && !seen.has(p); p = parentOf.get(p)) {
       seen.add(p);
       depth++;
       score += (kwOf.get(p) || []).filter((k) => effective.has(k)).length;
+      hint += (kwOf.get(p) || []).filter((k) => pending.has(k)).length;
     }
-    ranked.push({ folderId: id, score, depth });
+    ranked.push({ folderId: id, score, depth, hint, size: Number(sizes.get(id) || 0) });
   }
-  ranked.sort((a, b) => b.score - a.score || b.depth - a.depth);
+  // 同名資料夾（例如兩個「檢體針」）會同分：先看待確認關鍵字，再看資料夾（含子資料夾）已有幾筆記事，
+  // 記事多的是常用的那一個
+  ranked.sort((a, b) => b.score - a.score || b.depth - a.depth || b.hint - a.hint || b.size - a.size);
   if (!ranked.length) return { folderId: null, reason: "沒有符合的資料夾對應" };
   const [first, second] = ranked;
-  if (second && second.score === first.score && second.depth === first.depth) {
+  if (second && second.score === first.score && second.depth === first.depth && second.hint === first.hint && second.size === first.size) {
     return { folderId: null, reason: "有兩個以上資料夾同分，留待檢討" };
   }
-  return { folderId: first.folderId, reason: `關鍵字對應分數 ${first.score}` };
+  const tie = second && second.score === first.score && second.depth === first.depth;
+  const why = !tie ? "" : second.hint !== first.hint ? "；同分時依待確認關鍵字" : `；同分時選記事較多的資料夾（${first.size} 對 ${second.size} 筆）`;
+  return { folderId: first.folderId, reason: `關鍵字對應分數 ${first.score}${why}` };
 }
 
 // ---------------------------------------------------------------- 資料庫：詞典與對應
@@ -413,7 +420,8 @@ export async function fileEntryByKeywords(env, { entryId, runAi, logHistory, sta
   const { keywords, primary } = crossCheck({ agent1, agent2: agent2.picks, dict: c.meta });
   const kept = keywords.filter((k) => k.state === "effective" || c.meta.get(k.id)?.solo_ok);
   const effective = new Set(kept.filter((k) => k.state === "effective").map((k) => k.id));
-  const placement = placeFolder({ folders: c.folders, maps: c.maps, effective, primary });
+  const pendingIds = new Set(kept.filter((k) => k.state === "pending").map((k) => k.id));
+  const placement = placeFolder({ folders: c.folders, maps: c.maps, effective, primary, pending: pendingIds, sizes: c.sizes });
 
   const nameOf = (id) => c.meta.get(id)?.name || String(id);
   const report = {
@@ -503,7 +511,19 @@ export async function loadContext(db, stamp) {
     }
     return names.join(" ／ ");
   };
-  return { dict, meta, dictNamesForAi, folders, maps, pathOf, stagingId: Number(staging.id) };
+  // 每個資料夾（含子資料夾）現有幾筆記事，給同名資料夾同分時判斷
+  const own = new Map(rows(await db.prepare(
+    "SELECT folder_id, COUNT(*) AS n FROM entries WHERE folder_id IS NOT NULL AND parent_entry_id IS NULL AND COALESCE(deleted_at, '') = '' GROUP BY folder_id"
+  ).all()).map((r) => [Number(r.folder_id), Number(r.n) || 0]));
+  const sizes = new Map();
+  for (const f of folders) {
+    const seen = new Set();
+    for (let id = Number(f.id); id && !seen.has(id); id = byId.get(id)?.parent_id ? Number(byId.get(id).parent_id) : null) {
+      seen.add(id);
+      sizes.set(id, (sizes.get(id) || 0) + (own.get(Number(f.id)) || 0));
+    }
+  }
+  return { dict, meta, dictNamesForAi, folders, maps, pathOf, sizes, stagingId: Number(staging.id) };
 }
 
 /**

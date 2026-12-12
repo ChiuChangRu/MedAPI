@@ -112,6 +112,26 @@ test("傳統目錄：上層關鍵字也命中的較深資料夾勝出；同名�
   assert.equal(placeFolder({ folders, maps, effective: new Set([40, 30]) }).folderId, 4);
 });
 
+test("同名資料夾同分：先看待確認關鍵字，再選記事較多的那一個", () => {
+  // 兩個「檢體針」(1, 9)；兩個「比對品」分別在檢體針(2)與全自動(7)底下
+  const folders = [
+    { id: 1, parent_id: null }, { id: 2, parent_id: 1 }, { id: 9, parent_id: null },
+    { id: 6, parent_id: null }, { id: 7, parent_id: 6 },
+  ];
+  const maps = [
+    { folder_id: 1, keyword_id: 10 }, { folder_id: 9, keyword_id: 10 },
+    { folder_id: 2, keyword_id: 20 }, { folder_id: 7, keyword_id: 20 }, { folder_id: 6, keyword_id: 60 },
+  ];
+  const sizes = new Map([[1, 30], [2, 3], [9, 6], [6, 6], [7, 3]]);
+  const a = placeFolder({ folders, maps, effective: new Set([10]), primary: 10, sizes });
+  assert.equal(a.folderId, 1);
+  assert.match(a.reason, /記事較多/);
+  const b = placeFolder({ folders, maps, effective: new Set([20]), primary: 20, pending: new Set([60]), sizes });
+  assert.equal(b.folderId, 7, "待確認的「全自動」把比對品分到全自動底下");
+  const c = placeFolder({ folders, maps, effective: new Set([20]), primary: 20, sizes });
+  assert.equal(c.folderId, null, "完全分不出來時仍留待檢討");
+});
+
 test("整套流程：資料夾轉成關鍵字、交叉核對後搬進資料夾、分不出來的留在待分類", async () => {
   const db = await seed();
   const ai = fakeAi({
