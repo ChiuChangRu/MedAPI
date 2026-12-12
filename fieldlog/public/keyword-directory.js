@@ -1,20 +1,23 @@
 /* v264 關鍵字目錄（計畫書第十一節，2026-12-12 Jeremy 確認）。
- * 手機：首頁「Wiki 檔案」切換「資料夾｜關鍵字」。電腦：首頁不顯示「Wiki 檔案」（改用左側欄資料夾樹），
- *   所以左側欄另有「關鍵字目錄」按鈕，用大視窗打開同一個畫面（v265）。
- * - 關鍵字：最近 30 天的文字雲，字越大＝詞典管理員排名越前；顏色＝五種型別。
+ * 手機：首頁「Wiki 檔案」切換「資料夾｜關鍵字」。
+ * 電腦（v266）：首頁有兩種模式。關鍵字模式＝首頁只放大大的文字雲（預設）；資料夾模式＝原本的首頁。
+ *   在首頁再按左上角「MyWiki」就切換；左側欄「關鍵字目錄」按鈕＝回首頁並切到關鍵字模式。
+ * - 關鍵字：最近 30 天前 160 個的文字雲（v266 由 80 加倍、面積加倍），字越大＝詞典管理員排名越前；
+ *   顏色＝五種型別；最近 7 天的大熱門會動；開發／改善案件一定列入。
  * - 點一個詞：以它為中心的局部關係圖。左邊源頭（上位詞）、右邊子代（依型別分泳道，「階段」依時間排）、
  *   下方旁系（共同出現最多的前 5 個）與掛這個詞的記事。點子代或旁系就換它當中心，可一直往下。
  * 資料來自 /api/keywords/cloud 與 /api/keywords/:id/graph。
  * 需要 app.js 的全域：api、esc、showToast、openEntry。
  */
 (function () {
-  const MODE_KEY = "fieldlog.dirMode";
+  // v266 預設改成關鍵字（Jeremy 2026-12-12）；換新的 key，舊版存下的「資料夾」不沿用
+  const MODE_KEY = "fieldlog.dirMode.v266";
+  const DESKTOP = "(min-width: 720px)";
   const KIND_COLORS = { 品項: "#1d4ed8", 階段: "#0f766e", 事務: "#b45309", 文件: "#6d28d9", 主題: "#475569" };
-  const state = { mode: "folders", cloud: null, trail: [], graph: null, loading: false, overlay: false };
+  const state = { mode: "keywords", cloud: null, trail: [], graph: null, loading: false, drawnWidth: 0 };
 
   function $(id) { return document.getElementById(id); }
-  /** 目前畫在哪裡：電腦版大視窗開著就畫在視窗裡，否則畫在首頁的「Wiki 檔案」區 */
-  function host() { return state.overlay ? $("kwd-overlay-body") : $("keyword-directory"); }
+  function host() { return $("keyword-directory"); }
   const inHost = (sel) => host()?.querySelector(sel);
   const color = (kind) => KIND_COLORS[kind] || KIND_COLORS.主題;
 
@@ -30,6 +33,9 @@
       const el = $(id);
       if (el) el.hidden = kw;
     }
+    // 電腦版：body 標記關鍵字模式，CSS 把首頁其他區塊收起來、只留文字雲（home.css v266）
+    document.body.classList.toggle("kwd-home-mode", kw);
+    $("desktop-keywords")?.classList.toggle("active", kw);
     const box = $("keyword-directory");
     if (box) box.hidden = !kw;
     if (kw) {
@@ -62,38 +68,67 @@
       box.innerHTML = `<p class="sub">最近 30 天還沒有記事掛上關鍵字。</p>`;
       return;
     }
-    const max = Math.max(...words.map((w) => w.count));
-    const size = (n) => Math.round(13 + 30 * Math.sqrt(n / max));
+    const max = Math.max(1, ...words.map((w) => w.count));
+    // 案件就算最近 30 天沒記事也要看得到：最小 15px
+    const size = (n, isCase = false) => Math.max(isCase ? 15 : 0, Math.round(12 + 40 * Math.sqrt(n / max)));
+    const hotCount = words.filter((w) => w.hot).length;
     const head = `
       <div class="kwd-head">
         <span class="kwd-title">最近 30 天</span>
+        ${hotCount ? `<span class="kwd-hot-note"><i class="kwd-hot-dot"></i>會動的＝最近 7 天大熱門</span>` : ""}
         <span class="kwd-legend">${Object.entries(KIND_COLORS).map(([k, c]) => `<span><i style="background:${c}"></i>${esc(k)}</span>`).join("")}</span>
       </div>`;
-    // 現成函式庫 wordcloud2.js（MIT，CDN 載入）；載不到或瀏覽器不支援時退回下面的簡易版
+    const tip = (w) => `${w.name}｜${w.kind}｜30 天 ${w.count} 筆${w.rank ? `｜第 ${w.rank} 名` : ""}${w.week ? `｜7 天 ${w.week} 筆` : ""}${w.case ? "｜案件" : ""}`;
+    const byId = new Map(words.map((w) => [Number(w.id), w]));
+    // 現成函式庫 wordcloud2.js（MIT，CDN 載入），用 HTML 模式（每個字是一個 span，熱門字才能加動畫）；
+    // 載不到或瀏覽器不支援時退回下面的簡易版
     if (window.WordCloud?.isSupported) {
-      box.innerHTML = `${head}<canvas class="kwd-canvas" aria-label="關鍵字文字雲，點字展開關係圖"></canvas>
+      box.innerHTML = `${head}<div class="kwd-cloud-area" role="list" aria-label="關鍵字文字雲，點字展開關係圖"></div>
         <p class="sub kwd-hint">點一個字，展開它的源頭、子代與旁系。</p>`;
-      const canvas = inHost(".kwd-canvas");
+      const area = inHost(".kwd-cloud-area");
       const width = Math.max(280, box.clientWidth || 600);
-      const height = Math.round(Math.min(460, Math.max(260, width * 0.55)));
-      const ratio = Math.min(2, window.devicePixelRatio || 1);
-      canvas.width = width * ratio; canvas.height = height * ratio;
-      canvas.style.width = width + "px"; canvas.style.height = height + "px";
-      window.WordCloud(canvas, {
-        list: words.map((w) => [w.name, size(w.count) * ratio, w.id, w.kind]),
-        weightFactor: 1, gridSize: Math.round(6 * ratio), rotateRatio: 0, shrinkToFit: true, shuffle: false,
+      // v266 面積加倍：高度是 v264 的兩倍
+      const height = Math.round(Math.min(920, Math.max(520, width * 1.1)));
+      area.style.width = width + "px";
+      area.style.height = height + "px";
+      state.drawnWidth = box.clientWidth;
+      // 框越大字跟著放大（最多 1.6 倍），大螢幕才不會一堆小字擠在中間
+      const scale = Math.min(1.6, Math.max(1, Math.sqrt((width * height) / (700 * 460))));
+      window.WordCloud(area, {
+        list: words.map((w) => [w.name, Math.round(size(w.count, w.case) * scale), w.id]),
+        weightFactor: 1, gridSize: 6, rotateRatio: 0, shrinkToFit: true, shuffle: false,
+        ellipticity: Math.min(1, height / width), // 依框的比例鋪滿，不留上下大片空白
         fontFamily: "system-ui, -apple-system, 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif",
         fontWeight: 600, backgroundColor: "transparent",
-        color: (word, weight, fontSize, distance, theta, extra) => color(extra?.[1]),
-        click: (item) => { if (item?.[2]) showGraph(Number(item[2])); },
+        color: (word, weight, fontSize, distance, theta, extra) => color(byId.get(Number(extra?.[0]))?.kind),
+        classes: (word, weight, fontSize, extra) => {
+          const w = byId.get(Number(extra?.[0]));
+          return `kwd-cw kwd-id-${Number(extra?.[0])}${w?.hot ? " kwd-hot" : ""}${w?.case ? " kwd-case" : ""}`;
+        },
       });
+      area.onclick = (ev) => {
+        const id = String(ev.target?.className || "").match(/kwd-id-(\d+)/)?.[1];
+        if (id) showGraph(Number(id));
+      };
+      // wordcloud2 畫完後補上提示文字、隨機錯開熱門字的動畫節奏
+      area.addEventListener("wordcloudstop", () => {
+        area.querySelectorAll(".kwd-cw").forEach((span, i) => {
+          const id = Number(String(span.className).match(/kwd-id-(\d+)/)?.[1]);
+          const w = byId.get(id);
+          if (!w) return;
+          span.title = tip(w);
+          span.setAttribute("role", "listitem");
+          if (w.hot) span.style.animationDelay = `${-(i % 7) * 0.37}s`;
+        });
+      }, { once: true });
       return;
     }
     box.innerHTML = `${head}
       <div class="kwd-cloud" role="list">
-        ${centerOut(words).map((w) => `<button type="button" class="kwd-word" role="listitem" data-kw="${w.id}"
-            style="font-size:${size(w.count)}px;color:${color(w.kind)}" title="${esc(w.name)}｜${esc(w.kind)}｜${w.count} 筆｜第 ${w.rank} 名">${esc(w.name)}</button>`).join("")}
+        ${centerOut(words).map((w) => `<button type="button" class="kwd-word${w.hot ? " kwd-hot" : ""}" role="listitem" data-kw="${w.id}"
+            style="font-size:${size(w.count, w.case)}px;color:${color(w.kind)}" title="${esc(tip(w))}">${esc(w.name)}</button>`).join("")}
       </div>`;
+    state.drawnWidth = box.clientWidth;
     box.querySelectorAll("[data-kw]").forEach((btn) => { btn.onclick = () => showGraph(Number(btn.dataset.kw)); });
   }
 
@@ -182,7 +217,6 @@
     });
     box.querySelectorAll("[data-entry]").forEach((btn) => {
       btn.onclick = () => {
-        if (state.overlay) closeOverlay(); // 記事頁開在大視窗底下會被擋住
         if (typeof openEntry === "function") openEntry(Number(btn.dataset.entry));
       };
     });
@@ -211,48 +245,51 @@
     svg.innerHTML = paths.join("");
   }
 
-  // ---------------------------------------------------------------- 電腦版大視窗
+  // ---------------------------------------------------------------- 電腦版首頁模式
 
-  function openOverlay(id) {
-    const ov = $("kwd-overlay");
-    if (!ov) return;
-    ov.hidden = false;
-    state.overlay = true;
-    document.body.classList.add("kwd-overlay-open");
-    if (id) { state.trail = []; showGraph(Number(id)); }
-    else if (state.trail.length) showGraph(state.trail[state.trail.length - 1], { push: false });
-    else showCloud();
-    $("kwd-overlay-close")?.focus();
+  /** 首頁從隱藏變成顯示、或視窗寬度改變時，文字雲照新寬度重畫（隱藏時畫的寬度不對） */
+  function watchWidth() {
+    const box = host();
+    if (!box || typeof ResizeObserver !== "function") return;
+    let timer = 0;
+    new ResizeObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (state.mode !== "keywords" || !box.clientWidth) return;
+        if (state.graph) { drawWires(); return; }
+        if (state.cloud && Math.abs(box.clientWidth - state.drawnWidth) > 40) showCloud();
+      }, 150);
+    }).observe(box);
   }
 
-  function closeOverlay() {
-    const ov = $("kwd-overlay");
-    if (!ov || ov.hidden) return;
-    ov.hidden = true;
-    state.overlay = false;
-    document.body.classList.remove("kwd-overlay-open");
-    $("desktop-keywords")?.focus();
+  /** 回首頁（從資料夾或記事頁）：app.js 的 backHome */
+  async function goHome() {
+    if ($("view-home")?.style.display === "none" && typeof backHome === "function") await backHome(true);
   }
 
   function init() {
-    $("desktop-keywords")?.addEventListener("click", () => openOverlay());
-    $("kwd-overlay-close")?.addEventListener("click", closeOverlay);
-    $("kwd-overlay")?.addEventListener("click", (ev) => { if (ev.target === ev.currentTarget) closeOverlay(); });
-    document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && state.overlay) closeOverlay(); });
-    window.addEventListener("resize", () => { if ((state.mode === "keywords" || state.overlay) && state.graph) drawWires(); });
     if (!$("keyword-directory")) return;
     $("btn-dir-folders").onclick = () => setMode("folders");
     $("btn-dir-keywords").onclick = () => setMode("keywords");
-    let saved = "folders";
-    try { saved = localStorage.getItem(MODE_KEY) || "folders"; } catch { /* 無痕模式 */ }
+    $("desktop-keywords")?.addEventListener("click", async () => {
+      await goHome();
+      if (state.mode === "keywords" && state.trail.length) showCloud(); // 已在關鍵字模式：回到文字雲
+      else setMode("keywords");
+      window.scrollTo?.({ top: 0 });
+    });
+    window.addEventListener("resize", () => { if (state.mode === "keywords" && state.graph) drawWires(); });
+    let saved = "keywords";
+    try { saved = localStorage.getItem(MODE_KEY) || "keywords"; } catch { /* 無痕模式 */ }
     setMode(saved);
+    watchWidth();
   }
 
-  window.openKeywordDirectory = (id) => {
-    // 電腦版首頁沒有「Wiki 檔案」區：用大視窗
-    if (window.matchMedia?.("(min-width: 720px)").matches && $("kwd-overlay")) { openOverlay(id); return; }
+  /** v266 首頁再按一次左上角「MyWiki」：資料夾／關鍵字模式切換 */
+  window.toggleKeywordMode = () => setMode(state.mode === "keywords" ? "folders" : "keywords");
+  window.openKeywordDirectory = async (id) => {
+    await goHome();
     setMode("keywords");
-    if (id) showGraph(Number(id));
+    if (id) { state.trail = []; showGraph(Number(id)); }
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();

@@ -73,7 +73,7 @@ import {
 } from "./lib/categories.js";
 import { ensureStagingFolder, runBaselineFilingReview, runHybridAutofile, saveSuggestion, vectorFolderSuggestion } from "./lib/autofile.js";
 import { RANK_WINDOWS, fileEntryByKeywords, isWorkday, keywordRanking, runKeywordFiling, snapshotRanking } from "./lib/keywords.js";
-import { KW_KINDS, ensureKeywordLinks, findKeywordByName, keywordCloud, keywordGraph, setKeywordKind, syncKeywordLinks } from "./lib/keyword-graph.js";
+import { KW_KINDS, ensureCaseKeywords, ensureKeywordLinks, findKeywordByName, keywordCloud, keywordGraph, setKeywordKind, syncCaseKeywords, syncKeywordLinks } from "./lib/keyword-graph.js";
 import { suggestFilename } from "./lib/ai-naming.js";
 import {
   cleanInstrumentInput, DEFAULT_CAL_WARN_DAYS, diffInstrument, instrumentStatus, instrumentSummary, nextInstrumentCode,
@@ -153,7 +153,7 @@ async function ensureSearchSynonyms(db, timestamp) {
 // 都要跟這個一致（有測試在把關）。/api/config 會把它回給前端，讓前端能自己判斷
 // 「我這份 app.js 是不是舊的」——2026-07-25 花了很久才查出「部署是新的、
 // 瀏覽器跑的是舊的」，就是因為當時沒有任何辦法從畫面上看出版本。
-const UI_VERSION = "265";
+const UI_VERSION = "266";
 
 const AI_DAILY_FREE_NEURONS = 10000;
 // 2026-07-27 長儒確認：這一層跟錢完全無關（在免費額度內，USD 0），拉到跟
@@ -4905,7 +4905,9 @@ async function handleApi(request, env, url, identity = {}) {
   }
   // v264 關鍵字目錄：30 天文字雲
   if (path === "/keywords/cloud" && method === "GET") {
-    return json({ ok: true, days: 30, kinds: KW_KINDS, words: await keywordCloud(db) });
+    // v266 所有開發／改善案件都是關鍵字：超過 20 小時沒整理就先補
+    await ensureCaseKeywords(db, now()).catch((err) => console.error(JSON.stringify({ event: "case_keywords_failed", error: err.message })));
+    return json({ ok: true, days: 30, hot_days: 7, kinds: KW_KINDS, words: await keywordCloud(db) });
   }
   // v264 以一個關鍵字為中心的局部關係圖：源頭、子代（依型別分泳道）、旁系前 5、記事
   const keywordGraphMatch = path.match(/^\/keywords\/(\d+)\/graph$/);
@@ -5888,7 +5890,8 @@ export default {
         });
         const snapshot = await snapshotRanking(env.DB, { date: day.date });
         const links = await syncKeywordLinks(env.DB, now()).catch((err) => ({ error: err.message }));
-        console.log(JSON.stringify({ event: "keyword_filing_complete", date: day.date, checked: filing.checked, moved: filing.moved, errors: filing.errors, snapshot, links }));
+        const cases = await syncCaseKeywords(env.DB, now()).catch((err) => ({ error: err.message }));
+        console.log(JSON.stringify({ event: "keyword_filing_complete", date: day.date, checked: filing.checked, moved: filing.moved, errors: filing.errors, snapshot, links, cases }));
       }
     } catch (err) {
       console.error(JSON.stringify({ event: "keyword_filing_schedule_failed", error: err.message }));

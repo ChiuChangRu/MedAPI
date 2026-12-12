@@ -8,7 +8,7 @@ const $ = (id) => document.getElementById(id);
 // 為什麼需要：曾經發生「Cloudflare 部署確認是最新版，但瀏覽器跑的是快取住的舊
 // app.js」，而畫面上完全看不出版本，只能靠反覆試誤。現在啟動時會跟伺服器對版，
 // 不一致就直接在畫面上講，並給一顆按鈕清掉 service worker 與快取。
-const APP_VERSION = "265";
+const APP_VERSION = "266";
 
 // 工作分類是虛擬顯示層；分類內仍採四層知識架構，既有 parent_id 不需改動。
 const MAX_FOLDER_DEPTH = 4;
@@ -9265,7 +9265,12 @@ function init() {
   $("btn-inner-list").onclick = () => setInnerFolderView("list");
   $("btn-inner-details").onclick = () => setInnerFolderView("details");
   $("desktop-pending").onclick = openPendingFromDesktop;
-  $("desktop-home-link").onclick = () => backHome(true);
+  // v266 已經在首頁時再按「MyWiki」＝切換資料夾／關鍵字模式（keyword-directory.js）；不在首頁就回首頁
+  $("desktop-home-link").onclick = () => {
+    const atHome = $("view-home").style.display !== "none" && $("view-folder").style.display === "none";
+    if (atHome && typeof window.toggleKeywordMode === "function") { window.toggleKeywordMode(); window.scrollTo?.({ top: 0 }); return; }
+    return backHome(true);
+  };
   $("desktop-new-folder").onclick = newFolder;
   $("desktop-trash").onclick = openTrash;
   $("btn-deleted-items").onclick = openTrash;

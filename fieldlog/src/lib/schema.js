@@ -575,6 +575,8 @@ export const MIGRATIONS = [
   `CREATE INDEX IF NOT EXISTS idx_kg_entities_kw ON kg_entities(kw_status)`,
   // v264 關鍵字五種型別：品項／階段／事務／文件／主題；空白＝依名稱推定（lib/keyword-graph.js）
   `ALTER TABLE kg_entities ADD COLUMN kw_kind TEXT DEFAULT ''`,
+  // v266 開發／改善案件：1＝案件關鍵字（文字雲一定會出現，就算最近 30 天沒有記事）
+  `ALTER TABLE kg_entities ADD COLUMN kw_case INTEGER DEFAULT 0`,
 ];
 
 // folders.category 的合法值——色系分組，見上面 MIGRATIONS 裡的說明。

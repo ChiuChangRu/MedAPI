@@ -268,7 +268,7 @@ export function placeFolder({ folders = [], maps = [], effective = new Set(), pr
 function rows(result) { return Array.isArray(result?.results) ? result.results : []; }
 
 /** 找或建一個關鍵字（kg_entities 一列）。已存在的只補上 kw_status，不覆蓋使用者或既有設定。 */
-async function upsertKeyword(db, { name, type = "", status = "candidate", source = "ai", stamp }) {
+export async function upsertKeyword(db, { name, type = "", status = "candidate", source = "ai", stamp }) {
   const key = normalizeEntityKey(name);
   if (key.length < 2) return null;
   let row = await db.prepare("SELECT id, status, merged_into, kw_status FROM kg_entities WHERE norm_key = ?").bind(key).first();

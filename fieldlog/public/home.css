@@ -926,7 +926,6 @@ body.home-layout-editing .sketch-canvas { pointer-events: none; }
 .kwd-title { font-weight: 600; color: #334155; }
 .kwd-legend { display: inline-flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: #64748b; margin-left: auto; }
 .kwd-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
-.kwd-canvas { display: block; margin: 0 auto; cursor: pointer; max-width: 100%; }
 .kwd-hint { text-align: center; margin: 6px 0 0; }
 .kwd-cloud { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 14px; padding: 12px 4px; line-height: 1.15; }
 .kwd-word { border: 0; background: none; padding: 2px 4px; font-weight: 600; cursor: pointer; border-radius: 6px; }
@@ -961,11 +960,31 @@ body.home-layout-editing .sketch-canvas { pointer-events: none; }
   .kwd-wires { display: none; }
 }
 
-/* v265 電腦版：左側欄「關鍵字目錄」按鈕與大視窗 */
+/* v265 左側欄「關鍵字目錄」按鈕 */
 .kwd-side-icon { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: #1e293b; color: #fff; font-size: 12px; font-weight: 700; margin-right: 6px; }
-.kwd-overlay { position: fixed; inset: 0; z-index: 1000; background: rgba(15, 23, 42, .45); display: flex; align-items: center; justify-content: center; padding: 24px; }
-.kwd-overlay[hidden] { display: none; }
-.kwd-overlay-box { background: #fff; border-radius: 14px; width: min(1180px, 100%); max-height: calc(100vh - 48px); overflow: auto; padding: 16px 22px 22px; box-shadow: 0 24px 60px rgba(15, 23, 42, .25); }
-.kwd-overlay-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.kwd-overlay-head h2 { margin: 0; font-size: 18px; }
-body.kwd-overlay-open { overflow: hidden; }
+
+/* v266 電腦版首頁的關鍵字模式（預設）：首頁只留頁首與文字雲；資料夾模式＝原本的首頁 */
+@media (min-width: 720px) {
+  body.kwd-home-mode #home-main-sections > .home-toolbar-files { display: block; }
+  body.kwd-home-mode #home-main-sections > :not(.home-toolbar-files),
+  body.kwd-home-mode #home-main-top,
+  body.kwd-home-mode #search-panel,
+  body.kwd-home-mode #home-search-results { display: none !important; }
+}
+
+/* v266 文字雲（wordcloud2.js HTML 模式）：每個字是 span；最近 7 天大熱門會動 */
+.kwd-cloud-area { position: relative; margin: 0 auto; max-width: 100%; overflow: hidden; }
+.kwd-cw { cursor: pointer; border-radius: 6px; }
+.kwd-cw:hover { background: #f1f5f9; }
+.kwd-hot { animation: kwd-pulse 1.8s ease-in-out infinite alternate; text-shadow: 0 0 10px color-mix(in srgb, currentColor 45%, transparent); }
+.kwd-word.kwd-hot { display: inline-block; }
+@keyframes kwd-pulse {
+  0%   { scale: 1;    translate: 0 0;    text-shadow: 0 0 2px color-mix(in srgb, currentColor 20%, transparent); }
+  50%  { scale: 1.08; translate: 0 -2px; }
+  100% { scale: 1.14; translate: 0 1px;  text-shadow: 0 0 14px color-mix(in srgb, currentColor 60%, transparent); }
+}
+.kwd-hot-note { font-size: 12px; color: #64748b; display: inline-flex; align-items: center; gap: 5px; }
+.kwd-hot-dot { width: 8px; height: 8px; border-radius: 50%; background: #f97316; animation: kwd-pulse 1.2s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) {
+  .kwd-hot, .kwd-hot-dot { animation: none; text-decoration: underline 2px; text-underline-offset: 3px; }
+}
