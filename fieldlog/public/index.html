@@ -11,8 +11,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="apple-mobile-web-app-title" content="MyWiki" />
-<link rel="stylesheet" href="style.css?v=265" />
-<link rel="stylesheet" href="home.css?v=265" />
+<link rel="stylesheet" href="style.css?v=266" />
+<link rel="stylesheet" href="home.css?v=266" />
 <!-- Quill 只在編輯記事時才需要；非阻塞載入，避免外部 CDN 讓首頁卡在 3%。 -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.snow.css"
       media="print" onload="this.media='all'" />
@@ -22,7 +22,7 @@
      不屬於第一～第四階資料夾樹。 -->
 <aside class="desktop-explorer-nav" id="desktop-explorer-nav" aria-label="MyWiki 資料夾">
   <div class="desktop-explorer-title">
-    <button class="desktop-home-link" id="desktop-home-link" type="button" title="回 MyWiki 首頁"><span class="brand-mark" aria-hidden="true"></span> MyWiki</button>
+    <button class="desktop-home-link" id="desktop-home-link" type="button" title="回 MyWiki 首頁；在首頁再按一次切換資料夾／關鍵字"><span class="brand-mark" aria-hidden="true"></span> MyWiki</button>
     <button class="desktop-sidebar-control" id="desktop-sidebar-close" type="button"
             aria-label="收合資料夾側欄" aria-controls="desktop-explorer-nav"
             aria-expanded="true" title="收合左欄">◀</button>
@@ -36,7 +36,7 @@
   <div class="desktop-nav-divider"></div>
   <button class="desktop-shortcut active" id="desktop-pending" type="button"><span class="side-dot" aria-hidden="true"></span><span>待分類</span></button>
   <div class="desktop-nav-divider"></div>
-  <!-- v265 電腦版首頁不顯示「Wiki 檔案」，關鍵字目錄從這裡用大視窗打開（keyword-directory.js） -->
+  <!-- v266 回首頁並切到關鍵字模式（首頁只放文字雲）；在首頁再按左上角「MyWiki」也會切換（keyword-directory.js） -->
   <button class="desktop-shortcut desktop-keywords" id="desktop-keywords" type="button"><span class="kwd-side-icon" aria-hidden="true">#</span><span>關鍵字目錄</span></button>
   <div class="desktop-folder-tree" id="desktop-folder-tree"></div>
   <button class="desktop-shortcut desktop-new-folder" id="desktop-new-folder" type="button">＋ <span>新增資料夾</span></button>
@@ -87,7 +87,7 @@
       <nav class="masthead-actions" aria-label="其他頁面">
         <button class="head-link layout-edit-btn" id="btn-layout-edit" type="button" title="拖曳調整首頁區塊、切換一欄／兩欄（僅桌機）">編輯版面</button>
         <button class="head-link" id="btn-deleted-items" type="button">已刪除項目</button>
-        <a class="head-link" href="help.html?v=265">使用說明</a>
+        <a class="head-link" href="help.html?v=266">使用說明</a>
         <span id="app-version" class="app-version"></span>
       </nav>
     </header>
@@ -299,8 +299,8 @@
         <div class="folders-toolbar">
           <!-- v264 資料夾／關鍵字切換（keyword-directory.js） -->
           <div class="dir-mode-toggle" role="group" aria-label="瀏覽方式">
-            <button type="button" class="dir-mode-btn on" id="btn-dir-folders" aria-pressed="true">資料夾</button>
-            <button type="button" class="dir-mode-btn" id="btn-dir-keywords" aria-pressed="false">關鍵字</button>
+            <button type="button" class="dir-mode-btn" id="btn-dir-folders" aria-pressed="false">資料夾</button>
+            <button type="button" class="dir-mode-btn on" id="btn-dir-keywords" aria-pressed="true">關鍵字</button>
           </div>
           <button class="btn small" id="btn-folder-sort-home" type="button">名稱排序</button>
           <button class="btn small" id="btn-manage-categories" type="button" title="新增或刪除資料夾分類與醫材分類">管理分類</button>
@@ -928,10 +928,10 @@
 <div class="toast" id="toast"></div>
 
 <!-- PDF 塗鴉：獨立檔案（會動態載入 pdf-lib），載入後掛上 window.fieldlogOpenPdfEditor -->
-<script src="pdf-editor.js?v=265"></script>
+<script src="pdf-editor.js?v=266"></script>
 <!-- 富文字記事編輯框：獨立檔案，封裝 Quill 初始化/取值/插圖，載入後掛上
      window.fieldlogRichEditor -->
-<script src="richtext-editor.js?v=265"></script>
+<script src="richtext-editor.js?v=266"></script>
 <!-- 首頁程式必須先啟動；PDF.js 與 Quill 是選用功能，CDN 無回應也不能擋住登入。 -->
 <dialog id="inspector-unsaved" class="inspector-dialog" aria-labelledby="inspector-unsaved-title" aria-describedby="inspector-unsaved-message">
   <h2 id="inspector-unsaved-title">尚有未儲存修改</h2>
@@ -942,25 +942,19 @@
     <button type="button" class="btn primary" id="inspector-unsaved-save">儲存並繼續</button>
   </div>
 </dialog>
-<script src="file-selection.js?v=265"></script>
-<script src="inspector.js?v=265"></script>
+<script src="file-selection.js?v=266"></script>
+<script src="inspector.js?v=266"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="app.js?v=265"></script>
-<script src="graph3d.js?v=265"></script>
-<script src="graph-view.js?v=265"></script>
-<script src="entity-graph.js?v=265"></script>
-<div class="kwd-overlay" id="kwd-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="kwd-overlay-title">
-  <div class="kwd-overlay-box">
-    <header class="kwd-overlay-head"><h2 id="kwd-overlay-title">關鍵字目錄</h2><button type="button" class="btn small" id="kwd-overlay-close">✕ 關閉</button></header>
-    <div id="kwd-overlay-body" class="keyword-directory"></div>
-  </div>
-</div>
+<script src="app.js?v=266"></script>
+<script src="graph3d.js?v=266"></script>
+<script src="graph-view.js?v=266"></script>
+<script src="entity-graph.js?v=266"></script>
 <script src="https://cdn.jsdelivr.net/npm/wordcloud@1.2.3/src/wordcloud2.js"></script>
-<script src="keyword-directory.js?v=265"></script>
-<script src="lab-export.js?v=265"></script>
-<script src="lab.js?v=265"></script>
-<script src="instruments.js?v=265"></script>
-<script src="toolbox.js?v=265"></script>
+<script src="keyword-directory.js?v=266"></script>
+<script src="lab-export.js?v=266"></script>
+<script src="lab.js?v=266"></script>
+<script src="instruments.js?v=266"></script>
+<script src="toolbox.js?v=266"></script>
 <script async src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
 <script async src="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.js"></script>
 </body>
