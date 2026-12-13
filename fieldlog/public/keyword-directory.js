@@ -1,7 +1,7 @@
 /* v264 關鍵字目錄（計畫書第十一節，2026-12-12 Jeremy 確認）。
  * 手機：首頁「Wiki 檔案」切換「資料夾｜關鍵字」。
  * 電腦（v266）：首頁有兩種模式。關鍵字模式＝首頁只放大大的文字雲（預設）；資料夾模式＝原本的首頁。
- *   在首頁再按左上角「MyWiki」就切換；左側欄「關鍵字目錄」按鈕＝回首頁並切到關鍵字模式。
+ *   在首頁再按左上角「MyWiki」就切換（v267 拿掉左側欄「關鍵字目錄」按鈕，Jeremy 2026-12-13）。
  * - 關鍵字：最近 30 天前 160 個的文字雲（v266 由 80 加倍、面積加倍），字越大＝詞典管理員排名越前；
  *   顏色＝五種型別；最近 7 天的大熱門會動；開發／改善案件一定列入。
  * - 點一個詞：以它為中心的局部關係圖。左邊源頭（上位詞）、右邊子代（依型別分泳道，「階段」依時間排）、
@@ -35,7 +35,6 @@
     }
     // 電腦版：body 標記關鍵字模式，CSS 把首頁其他區塊收起來、只留文字雲（home.css v266）
     document.body.classList.toggle("kwd-home-mode", kw);
-    $("desktop-keywords")?.classList.toggle("active", kw);
     const box = $("keyword-directory");
     if (box) box.hidden = !kw;
     if (kw) {
@@ -271,12 +270,6 @@
     if (!$("keyword-directory")) return;
     $("btn-dir-folders").onclick = () => setMode("folders");
     $("btn-dir-keywords").onclick = () => setMode("keywords");
-    $("desktop-keywords")?.addEventListener("click", async () => {
-      await goHome();
-      if (state.mode === "keywords" && state.trail.length) showCloud(); // 已在關鍵字模式：回到文字雲
-      else setMode("keywords");
-      window.scrollTo?.({ top: 0 });
-    });
     window.addEventListener("resize", () => { if (state.mode === "keywords" && state.graph) drawWires(); });
     let saved = "keywords";
     try { saved = localStorage.getItem(MODE_KEY) || "keywords"; } catch { /* 無痕模式 */ }

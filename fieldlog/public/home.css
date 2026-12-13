@@ -960,8 +960,6 @@ body.home-layout-editing .sketch-canvas { pointer-events: none; }
   .kwd-wires { display: none; }
 }
 
-/* v265 左側欄「關鍵字目錄」按鈕 */
-.kwd-side-icon { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: #1e293b; color: #fff; font-size: 12px; font-weight: 700; margin-right: 6px; }
 
 /* v266 電腦版首頁的關鍵字模式（預設）：首頁只留頁首與文字雲；資料夾模式＝原本的首頁 */
 @media (min-width: 720px) {
