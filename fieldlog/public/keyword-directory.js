@@ -13,7 +13,8 @@
   // v266 預設改成關鍵字（Jeremy 2026-12-12）；換新的 key，舊版存下的「資料夾」不沿用
   const MODE_KEY = "fieldlog.dirMode.v266";
   const DESKTOP = "(min-width: 720px)";
-  const KIND_COLORS = { 品項: "#1d4ed8", 階段: "#0f766e", 事務: "#b45309", 文件: "#6d28d9", 主題: "#475569" };
+  // v269 同型別同顏色，五色拉開色相（藍／綠／橘／桃紅／灰），小字也分得出來
+  const KIND_COLORS = { 品項: "#1d4ed8", 階段: "#15803d", 事務: "#ea580c", 文件: "#c026d3", 主題: "#64748b" };
   const state = { mode: "keywords", cloud: null, trail: [], graph: null, loading: false, drawnWidth: 0 };
 
   function $(id) { return document.getElementById(id); }
@@ -69,13 +70,14 @@
     }
     const max = Math.max(1, ...words.map((w) => w.count));
     // 案件就算最近 30 天沒記事也要看得到：最小 15px
-    const size = (n, isCase = false) => Math.max(isCase ? 15 : 0, Math.round(12 + 40 * Math.sqrt(n / max)));
+    // v269 大小差距收斂（最大約最小的 3.3 倍），大字不會把旁邊的字擠成小點
+    const size = (n, isCase = false) => Math.max(isCase ? 15 : 0, Math.round(13 + 30 * Math.sqrt(n / max)));
     const hotCount = words.filter((w) => w.hot).length;
     const head = `
       <div class="kwd-head">
         <span class="kwd-title">最近 30 天</span>
         ${hotCount ? `<span class="kwd-hot-note"><i class="kwd-hot-dot"></i>會動的＝最近 7 天大熱門</span>` : ""}
-        <span class="kwd-legend">${Object.entries(KIND_COLORS).map(([k, c]) => `<span><i style="background:${c}"></i>${esc(k)}</span>`).join("")}</span>
+        <span class="kwd-legend">${Object.entries(KIND_COLORS).map(([k, c]) => `<span style="color:${c}"><i style="background:${c}"></i>${esc(k)} ${words.filter((w) => w.kind === k).length}</span>`).join("")}</span>
       </div>`;
     const tip = (w) => `${w.name}｜${w.kind}｜30 天 ${w.count} 筆${w.rank ? `｜第 ${w.rank} 名` : ""}${w.week ? `｜7 天 ${w.week} 筆` : ""}${w.case ? "｜案件" : ""}`;
     const byId = new Map(words.map((w) => [Number(w.id), w]));
@@ -88,38 +90,63 @@
       const width = Math.max(280, box.clientWidth || 600);
       // v266 面積加倍：高度是 v264 的兩倍
       const height = Math.round(Math.min(920, Math.max(520, width * 1.1)));
-      area.style.width = width + "px";
-      area.style.height = height + "px";
       state.drawnWidth = box.clientWidth;
-      // 框越大字跟著放大（最多 1.6 倍），大螢幕才不會一堆小字擠在中間
-      const scale = Math.min(1.6, Math.max(1, Math.sqrt((width * height) / (700 * 460))));
-      window.WordCloud(area, {
-        list: words.map((w) => [w.name, Math.round(size(w.count, w.case) * scale), w.id]),
-        weightFactor: 1, gridSize: 6, rotateRatio: 0, shrinkToFit: true, shuffle: false,
-        ellipticity: Math.min(1, height / width), // 依框的比例鋪滿，不留上下大片空白
-        fontFamily: "system-ui, -apple-system, 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif",
-        fontWeight: 600, backgroundColor: "transparent",
-        color: (word, weight, fontSize, distance, theta, extra) => color(byId.get(Number(extra?.[0]))?.kind),
-        classes: (word, weight, fontSize, extra) => {
-          const w = byId.get(Number(extra?.[0]));
-          return `kwd-cw kwd-id-${Number(extra?.[0])}${w?.hot ? " kwd-hot" : ""}${w?.case ? " kwd-case" : ""}`;
-        },
-      });
+      // v269 字與字之間拉開、整片約佔空白的 85%（Jeremy 2026-12-13）：
+      // 實際排字的範圍＝框的 92%×92%（≈85% 面積，四周留白，字也不會被切掉）；
+      // 每個字左右各補一個全形空白、格子加大，字與字之間有空隙；
+      // 先用估計的字級畫一次，量整片字的外框佔範圍幾成（目標 9 成以上），不到就放大字級重畫，最多 4 次。
+      const inner = { w: Math.round(width * 0.92), h: Math.round(height * 0.92) };
+      area.style.width = inner.w + "px";
+      area.style.height = inner.h + "px";
+      area.style.margin = `${Math.round(height * 0.04)}px auto`;
+      const gap = Math.round(10 + width / 110);
+      const FILL = 0.9;
+      let scale = Math.min(2.2, Math.max(1, Math.sqrt((width * height) / (700 * 460))));
       area.onclick = (ev) => {
         const id = String(ev.target?.className || "").match(/kwd-id-(\d+)/)?.[1];
         if (id) showGraph(Number(id));
       };
-      // wordcloud2 畫完後補上提示文字、隨機錯開熱門字的動畫節奏
-      area.addEventListener("wordcloudstop", () => {
+      const finish = () => {
         area.querySelectorAll(".kwd-cw").forEach((span, i) => {
           const id = Number(String(span.className).match(/kwd-id-(\d+)/)?.[1]);
           const w = byId.get(id);
           if (!w) return;
           span.title = tip(w);
           span.setAttribute("role", "listitem");
-          if (w.hot) span.style.animationDelay = `${-(i % 7) * 0.37}s`;
+          if (w.hot) span.style.animationDelay = `${-(i % 7) * 0.37}s`; // 熱門字的動畫節奏錯開
         });
-      }, { once: true });
+      };
+      const draw = (pass) => {
+        area.addEventListener("wordcloudstop", () => {
+          const spans = [...area.querySelectorAll(".kwd-cw")];
+          const base = area.getBoundingClientRect();
+          let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+          for (const sp of spans) {
+            const q = sp.getBoundingClientRect();
+            l = Math.min(l, q.left); t = Math.min(t, q.top); r = Math.max(r, q.right); b = Math.max(b, q.bottom);
+          }
+          const fill = spans.length ? (Math.min(r, base.right) - Math.max(l, base.left)) * (Math.min(b, base.bottom) - Math.max(t, base.top)) / (base.width * base.height) : FILL;
+          const missing = spans.length < words.length; // 放不下的字被丟掉：字太大
+          if (pass < 3 && (missing || fill < FILL - 0.05)) {
+            scale = Math.min(4, Math.max(0.4, scale * (missing ? 0.85 : Math.sqrt(FILL / Math.max(fill, 0.1)))));
+            draw(pass + 1);
+          } else finish();
+        }, { once: true });
+        window.WordCloud(area, {
+          list: words.map((w) => [`\u3000${w.name}\u3000`, Math.max(11, Math.round(size(w.count, w.case) * scale)), w.id]),
+          weightFactor: 1, gridSize: gap, rotateRatio: 0, shrinkToFit: true, shuffle: false,
+          minSize: 12, // 縮到比 12px 小就不畫（算「放不下」），改成整體縮小字級重畫，不會出現看不清的小點
+          shape: "square", ellipticity: Math.min(1, inner.h / inner.w), // 方形鋪滿範圍，不只擠在中間一圈
+          fontFamily: "system-ui, -apple-system, 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif",
+          fontWeight: 600, backgroundColor: "transparent",
+          color: (word, weight, fontSize, distance, theta, extra) => color(byId.get(Number(extra?.[0]))?.kind),
+          classes: (word, weight, fontSize, extra) => {
+            const w = byId.get(Number(extra?.[0]));
+            return `kwd-cw kwd-id-${Number(extra?.[0])}${w?.hot ? " kwd-hot" : ""}${w?.case ? " kwd-case" : ""}`;
+          },
+        });
+      };
+      draw(0);
       return;
     }
     box.innerHTML = `${head}
