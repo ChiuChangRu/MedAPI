@@ -10,7 +10,7 @@
  * 兩者都由詞典管理員每天重算；使用者確認或手動加的（source=user）不會被重算蓋掉。
  * 上位關係不能形成循環（A 的上位是 B、B 的上位又是 A）。
  */
-import { keywordRanking, upsertKeyword } from "./keywords.js";
+import { keywordRanking, sourceEntryId, upsertKeyword } from "./keywords.js";
 import { normalizeEntityKey } from "./kg.js";
 
 export const KW_KINDS = ["品項", "階段", "事務", "文件", "主題"];
@@ -24,6 +24,8 @@ const CASE_ENTRY_PREFIX = "PM資料｜";
 // 正式資料夾裡 category=project 的第一層，名稱像這些的是工具或收納區，不是案件 *
 const NOT_CASE_FOLDER = /工具|支援|待分類|資料|知識庫|管理|範本/;
 export const RELATED_LIMIT = 5;
+export const REF_LIMIT = 300;      // v268 關係圖下方記事清單（Roam 式分組）最多列幾筆
+export const REF_FILTER_LIMIT = 12; // v268 清單上方的篩選鈕最多幾個
 const LINKS_KEY = "keywords.links_at";
 const LINKS_MAX_AGE_MS = 20 * 3600 * 1000;
 
@@ -306,12 +308,36 @@ export async function keywordGraph(db, keywordId, { entryLimit = 30 } = {}) {
   }).filter(Boolean).sort((a, b) => b.weight - a.weight || b.count - a.count).slice(0, RELATED_LIMIT);
 
   const entries = rows(await db.prepare(
-    `SELECT e.id, e.title, e.folder_id, e.created_at, f.name AS folder_name, ek.is_primary
+    `SELECT e.id, e.title, e.folder_id, e.created_at, f.name AS folder_name, ek.is_primary, substr(COALESCE(e.body, ''), 1, 400) AS head
      FROM entry_keywords ek JOIN entries e ON e.id = ek.entry_id
      LEFT JOIN folders f ON f.id = e.folder_id
      WHERE ek.keyword_id = ? AND ek.state = 'effective' AND COALESCE(e.deleted_at, '') = '' AND e.parent_entry_id IS NULL
      ORDER BY e.created_at DESC LIMIT ?`
-  ).bind(id, Math.min(100, Math.max(1, Number(entryLimit) || 30))).all());
+  ).bind(id, Math.min(REF_LIMIT, Math.max(1, Number(entryLimit) || 30))).all());
+
+  // v268 Roam 式清單：每筆記事的其他生效關鍵字（篩選用）；每筆都有的（上位詞）沒有篩選作用，不列
+  const entryIds = entries.map((e) => Number(e.id));
+  const kwOf = new Map(entryIds.map((eid) => [eid, []]));
+  const refCount = new Map();
+  for (let i = 0; i < entryIds.length; i += 90) {
+    const part = entryIds.slice(i, i + 90);
+    for (const r of rows(await db.prepare(
+      `SELECT entry_id, keyword_id FROM entry_keywords
+       WHERE state = 'effective' AND keyword_id <> ? AND entry_id IN (${part.map(() => "?").join(",")})`
+    ).bind(id, ...part).all())) {
+      const kid = Number(r.keyword_id);
+      kwOf.get(Number(r.entry_id))?.push(kid);
+      refCount.set(kid, (refCount.get(kid) || 0) + 1);
+    }
+  }
+  const filterIds = [...refCount.entries()]
+    .filter(([, n]) => n < entries.length || entries.length === 1)
+    .sort((a, b) => b[1] - a[1]).slice(0, REF_FILTER_LIMIT).map(([k]) => k);
+  const filterMeta = await keywordRows(db, filterIds);
+  const refFilters = filterIds.map((k) => {
+    const row = filterMeta.get(k);
+    return row ? { id: k, name: row.name, kind: keywordKind(row), count: refCount.get(k) } : null;
+  }).filter(Boolean);
 
   const c = node(id) || { id, name: center.name, kind: keywordKind(center), count: 0, first_seen: "" };
   return {
@@ -319,7 +345,14 @@ export async function keywordGraph(db, keywordId, { entryLimit = 30 } = {}) {
     parents,
     children: lanes.filter((l) => l.items.length),
     related,
-    entries: entries.map((e) => ({ id: Number(e.id), title: e.title || "", folder_id: e.folder_id, folder_name: e.folder_name || "", created_at: e.created_at, primary: !!e.is_primary })),
+    entry_total: c.count,
+    entries: entries.map((e) => ({
+      id: Number(e.id), title: e.title || "", folder_id: e.folder_id, folder_name: e.folder_name || "", created_at: e.created_at,
+      primary: !!e.is_primary,
+      source_id: sourceEntryId(e.title || "", e.head || ""), // 【AI彙整】的原記事，前台收在原記事底下
+      kw: kwOf.get(Number(e.id)) || [],
+    })),
+    ref_filters: refFilters,
   };
 }
 
