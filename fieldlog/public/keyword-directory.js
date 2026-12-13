@@ -5,7 +5,7 @@
  * - 關鍵字：最近 30 天前 160 個的文字雲（v266 由 80 加倍、面積加倍），字越大＝詞典管理員排名越前；
  *   顏色＝五種型別；最近 7 天的大熱門會動；開發／改善案件一定列入。
  * - 點一個詞：以它為中心的局部關係圖。左邊源頭（上位詞）、右邊子代（依型別分泳道，「階段」依時間排）、
- *   下方旁系（共同出現最多的前 5 個）與掛這個詞的記事。點子代或旁系就換它當中心，可一直往下。
+ *   下方旁系（共同出現最多的前 5 個）與掛這個詞的記事（v268 Roam 式：依資料夾分組可收合、關鍵字篩選、AI彙整收在原記事下）。點子代或旁系就換它當中心，可一直往下。
  * 資料來自 /api/keywords/cloud 與 /api/keywords/:id/graph。
  * 需要 app.js 的全域：api、esc、showToast、openEntry。
  */
@@ -199,11 +199,7 @@
           ${lanes || `<p class="sub">（沒有下一層）</p>`}
         </div>
       </div>
-      <div class="kwd-entries">
-        <div class="kwd-col-head">掛「${esc(g.center.name)}」的記事（${g.center.count} 筆，列最近 ${g.entries.length} 筆）</div>
-        <ul>${g.entries.map((e) => `<li><button type="button" class="kwd-entry" data-entry="${e.id}">${e.primary ? "★ " : ""}${esc(e.title || "（未命名）")}</button>
-          <small>${esc(dateOf(e.created_at))}${e.folder_name ? `｜${esc(e.folder_name)}` : ""}</small></li>`).join("")}</ul>
-      </div>`;
+      <div class="kwd-refs"></div>`;
     inHost(".kwd-back-cloud").onclick = () => showCloud();
     box.querySelectorAll(".kwd-graph [data-kw]").forEach((btn) => { btn.onclick = () => showGraph(Number(btn.dataset.kw)); });
     box.querySelectorAll("[data-trail]").forEach((btn) => {
@@ -214,12 +210,79 @@
         showGraph(id, { push: false });
       };
     });
-    box.querySelectorAll("[data-entry]").forEach((btn) => {
+    state.refFilter = new Set();
+    renderRefs(g);
+    requestAnimationFrame(drawWires);
+  }
+
+  // ---------------------------------------------------------------- v268 記事清單（Roam 式 Linked References）
+
+  /**
+   * 掛這個詞的記事：依所在資料夾分組（★ 直接在這個詞的資料夾那組放最前面），每組可收合；
+   * 上方是共同出現的關鍵字篩選鈕（可複選，要全部符合）；【AI彙整】收在原記事底下。
+   */
+  function renderRefs(g) {
+    const wrap = inHost(".kwd-refs");
+    if (!wrap) return;
+    const sel = state.refFilter || new Set();
+    const list = g.entries.filter((e) => [...sel].every((k) => e.kw.includes(k)));
+    const byId = new Map(list.map((e) => [e.id, e]));
+    const children = new Map(); // 原記事 id → 它的 AI彙整
+    const tops = [];
+    for (const e of list) {
+      if (e.source_id && byId.has(e.source_id)) {
+        if (!children.has(e.source_id)) children.set(e.source_id, []);
+        children.get(e.source_id).push(e);
+      } else tops.push(e);
+    }
+    const groups = new Map();
+    for (const e of tops) {
+      const key = e.primary ? "primary" : `f${e.folder_id ?? "none"}`;
+      if (!groups.has(key)) groups.set(key, { key, name: e.folder_name || "（沒有資料夾）", primary: !!e.primary, items: [] });
+      groups.get(key).items.push(e);
+    }
+    const ordered = [...groups.values()].sort((a, b) => (b.primary - a.primary) || (b.items.length - a.items.length) || a.name.localeCompare(b.name));
+    const countOf = (gr) => gr.items.reduce((n, e) => n + 1 + (children.get(e.id)?.length || 0), 0);
+    const ai = (t) => String(t || "").replace(/^\s*【AI彙整】\s*/, "");
+    const isAi = (e) => /^\s*【AI彙整】/.test(e.title || "");
+    const item = (e) => {
+      const subs = (children.get(e.id) || []).map((c) => `<li class="kwd-ref-sub"><button type="button" class="kwd-entry" data-entry="${c.id}"><span class="kwd-ai-badge">AI彙整</span>${esc(ai(c.title))}</button>
+          <small>${esc(dateOf(c.created_at))}</small></li>`).join("");
+      return `<li><button type="button" class="kwd-entry" data-entry="${e.id}">${isAi(e) ? '<span class="kwd-ai-badge">AI彙整</span>' : ""}${esc(isAi(e) ? ai(e.title) : (e.title || "（未命名）"))}</button>
+        <small>${esc(dateOf(e.created_at))}</small>${subs ? `<ul class="kwd-ref-subs">${subs}</ul>` : ""}</li>`;
+    };
+    const openAll = sel.size > 0 || ordered.length <= 4;
+    const filters = (g.ref_filters || []).map((f) => `<button type="button" class="kwd-ref-chip${sel.has(f.id) ? " on" : ""}" data-ref-kw="${f.id}" style="--kc:${color(f.kind)}" aria-pressed="${sel.has(f.id)}">${esc(f.name)} <small>${f.count}</small></button>`).join("");
+    const shown = list.length;
+    const total = g.entry_total ?? g.entries.length;
+    wrap.innerHTML = `
+      <div class="kwd-refs-head">
+        <strong>掛「${esc(g.center.name)}」的記事</strong>
+        <span class="sub">${sel.size ? `篩選後 ${shown} 筆／` : ""}共 ${total} 筆${g.entries.length < total ? `（列最近 ${g.entries.length} 筆）` : ""}，依所在資料夾分組</span>
+        <span class="kwd-refs-tools"><button type="button" class="btn small" data-refs-toggle="open">全部展開</button><button type="button" class="btn small" data-refs-toggle="close">全部收合</button></span>
+      </div>
+      ${filters ? `<div class="kwd-ref-filters"><span class="sub">篩選</span>${filters}${sel.size ? '<button type="button" class="btn small" data-ref-clear>清除</button>' : ""}</div>` : ""}
+      ${ordered.length ? ordered.map((gr) => `
+        <details class="kwd-ref-group${gr.primary ? " primary" : ""}"${gr.primary || openAll ? " open" : ""}>
+          <summary>${gr.primary ? `★ 直接在「${esc(gr.name)}」` : `📁 ${esc(gr.name)}`}<small>${countOf(gr)} 筆</small></summary>
+          <ul>${gr.items.map(item).join("")}</ul>
+        </details>`).join("") : `<p class="sub">沒有同時掛這些關鍵字的記事。</p>`}`;
+    wrap.querySelectorAll("[data-ref-kw]").forEach((btn) => {
       btn.onclick = () => {
-        if (typeof openEntry === "function") openEntry(Number(btn.dataset.entry));
+        const k = Number(btn.dataset.refKw);
+        if (sel.has(k)) sel.delete(k); else sel.add(k);
+        state.refFilter = sel;
+        renderRefs(g);
       };
     });
-    requestAnimationFrame(drawWires);
+    const clear = wrap.querySelector("[data-ref-clear]");
+    if (clear) clear.onclick = () => { state.refFilter = new Set(); renderRefs(g); };
+    wrap.querySelectorAll("[data-refs-toggle]").forEach((btn) => {
+      btn.onclick = () => wrap.querySelectorAll("details.kwd-ref-group").forEach((d) => { d.open = btn.dataset.refsToggle === "open"; });
+    });
+    wrap.querySelectorAll("[data-entry]").forEach((btn) => {
+      btn.onclick = () => { if (typeof openEntry === "function") openEntry(Number(btn.dataset.entry)); };
+    });
   }
 
   /** 源頭→中心→子代、中心→旁系的連線（窄螢幕是上下排，不畫線） */
