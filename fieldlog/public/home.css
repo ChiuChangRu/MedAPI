@@ -924,7 +924,7 @@ body.home-layout-editing .sketch-canvas { pointer-events: none; }
 .keyword-directory { min-height: 200px; }
 .kwd-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
 .kwd-title { font-weight: 600; color: #334155; }
-.kwd-legend { display: inline-flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: #64748b; margin-left: auto; }
+.kwd-legend { display: inline-flex; flex-wrap: wrap; gap: 12px; font-size: 13px; font-weight: 600; color: #64748b; margin-left: auto; }
 .kwd-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
 .kwd-hint { text-align: center; margin: 6px 0 0; }
 .kwd-cloud { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 14px; padding: 12px 4px; line-height: 1.15; }
@@ -971,7 +971,8 @@ body.home-layout-editing .sketch-canvas { pointer-events: none; }
 }
 
 /* v266 文字雲（wordcloud2.js HTML 模式）：每個字是 span；最近 7 天大熱門會動 */
-.kwd-cloud-area { position: relative; margin: 0 auto; max-width: 100%; overflow: hidden; }
+.kwd-cloud-area { position: relative; margin: 0 auto; max-width: 100%; overflow: visible; }
+.keyword-directory { overflow-x: hidden; }
 .kwd-cw { cursor: pointer; border-radius: 6px; }
 .kwd-cw:hover { background: #f1f5f9; }
 .kwd-hot { animation: kwd-pulse 1.8s ease-in-out infinite alternate; text-shadow: 0 0 10px color-mix(in srgb, currentColor 45%, transparent); }

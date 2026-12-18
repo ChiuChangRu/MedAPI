@@ -120,3 +120,13 @@ test("前台：預設關鍵字、MyWiki 再按一次切換、電腦版首頁關�
   assert.doesNotMatch(html, /id="kwd-overlay"/, "v265 的大視窗拿掉了");
   assert.match(html, /id="btn-dir-keywords" aria-pressed="true"/);
 });
+
+test("v269 文字雲：字距拉開、約佔空白 85%、同型別同色（五色色相分開）", async () => {
+  const js = await read("../fieldlog/public/keyword-directory.js");
+  assert.match(js, /w: Math\.round\(width \* 0\.92\), h: Math\.round\(height \* 0\.92\)/, "排字範圍 92%×92% ≈ 85%");
+  assert.match(js, /\\u3000\$\{w\.name\}\\u3000/, "每個字左右補空白");
+  assert.match(js, /minSize: 12/, "不畫看不清的小點");
+  assert.match(js, /color: \(word, weight, fontSize, distance, theta, extra\) => color\(byId\.get\(Number\(extra\?\.\[0\]\)\)\?\.kind\)/, "顏色只看型別");
+  const colors = js.match(/const KIND_COLORS = \{([^}]+)\}/)[1].match(/#[0-9a-f]{6}/gi);
+  assert.equal(new Set(colors).size, 5);
+});
