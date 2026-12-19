@@ -124,6 +124,8 @@ function fmtSecs(s) {
   return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 }
 
+const RECENT_APP_EDIT_MINUTES = 30;
+
 function now() {
   return new Date().toISOString().replace("T", " ").slice(0, 19) + "Z";
 }
@@ -1805,11 +1807,14 @@ const TOOLS = [
   },
   {
     name: "delete_entry",
-    description: "刪除一筆記事：記事（含其子紀錄資料包與附件）整包移入垃圾桶，不會永久刪除，可從 App 或 restore_from_trash 還原。行為跟 App 的刪除紀錄按鈕一致。只想換位置請用 move_entry。",
+    description: "刪除一筆記事：記事（含其子紀錄資料包與附件）整包移入垃圾桶，不會永久刪除，可從 App 或 restore_from_trash 還原。行為跟 App 的刪除紀錄按鈕一致。只想換位置請用 move_entry。" +
+      "注意：如果長儒最近 30 分鐘內在 App 改過這筆記事，這支會拒絕執行——不要用「新增一筆新版＋刪掉舊版」取代他正在編輯的記事，" +
+      "那會讓他剛存的修改跟著舊版進垃圾桶。真的要刪，先用 get_fieldlog_entry 讀最新內容、確認他的修改都已保留，再帶 confirm_recent_app_edit=true。",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "number", description: "要刪除的記事 entry id" },
+        confirm_recent_app_edit: { type: "boolean", description: "選填：記事最近 30 分鐘內在 App 被改過時才需要。必須先讀過最新內容、確認長儒的修改不會遺失，才可設為 true。" },
       },
       required: ["id"],
     },
@@ -1818,6 +1823,19 @@ const TOOLS = [
       if (!id) throw new Error("id 為必填");
       const entry = await env.DB_FIELDLOG.prepare("SELECT id, title FROM entries WHERE id = ? AND COALESCE(deleted_at, '') = ''").bind(id).first();
       if (!entry) throw new Error(`找不到記事 ${id}——先用 search_fieldlog／list_fieldlog_entries 查正確的 id`);
+      // 2026-12-19 W51 週報事件：長儒在 App 改 947 的同時，AI 以舊內容另建 948 再把 947
+      // 移到垃圾桶，他的修改就跟著進了垃圾桶，下次打開看到的是 AI 的舊版。App 存檔
+      // 一律寫 history「更新紀錄」，MCP 寫的是別的動作，所以用它判斷是不是人剛改過。
+      if (args.confirm_recent_app_edit !== true) {
+        const since = new Date(Date.now() - RECENT_APP_EDIT_MINUTES * 60 * 1000).toISOString().replace("T", " ").slice(0, 19) + "Z";
+        const recent = await env.DB_FIELDLOG.prepare(
+          "SELECT MAX(created_at) AS last_edit, COUNT(*) AS n FROM history WHERE entry_id = ? AND action = '更新紀錄' AND created_at >= ?"
+        ).bind(id, since).first();
+        if (recent && Number(recent.n) > 0) {
+          throw new Error(`記事 ${id}「${entry.title || "（未命名）"}」在 ${recent.last_edit}（UTC）剛被長儒在 App 修改過（最近 ${RECENT_APP_EDIT_MINUTES} 分鐘內 ${recent.n} 次存檔），已拒絕刪除，避免他的修改進垃圾桶。` +
+            "請先用 get_fieldlog_entry 讀這筆的最新內容，確認他的修改都已保留（或請他確認），再帶 confirm_recent_app_edit=true 重試。");
+        }
+      }
       if (!env.FIELDLOG) throw new Error("尚未設定 FIELDLOG Service Binding（見 mcp/README.md）");
       const u = new URL(`https://fieldlog.internal/api/entries/${id}`);
       u.searchParams.set("pin", (env.FIELD_PIN || "").trim());
