@@ -8,7 +8,7 @@ const $ = (id) => document.getElementById(id);
 // 為什麼需要：曾經發生「Cloudflare 部署確認是最新版，但瀏覽器跑的是快取住的舊
 // app.js」，而畫面上完全看不出版本，只能靠反覆試誤。現在啟動時會跟伺服器對版，
 // 不一致就直接在畫面上講，並給一顆按鈕清掉 service worker 與快取。
-const APP_VERSION = "269";
+const APP_VERSION = "271";
 
 // 工作分類是虛擬顯示層；分類內仍採四層知識架構，既有 parent_id 不需改動。
 const MAX_FOLDER_DEPTH = 4;
@@ -5563,8 +5563,32 @@ async function openEntry(id) {
   // 錄音不需要畫面、只是背景跑的浮動小工具（z-index 高於詳情頁），
   // 沒有理由把整頁關掉——按下去卻整個畫面跳走，讓人搞不清楚錄音到底
   // 有沒有接對這一筆，也是這次要修的「除了打叉不要自動關掉」。
-  $("e-video").onclick = () => { closeEntry(); startVideo(id); };
-  $("e-photo").onclick = () => { closeEntry(); startPhoto(id); };
+  // v270：手機／窄視窗的記事視窗沒有自動儲存。以前改完直接按 ✕（或按錄影、拍照
+  // 跳走）就默默丟掉修改，下次打開還是舊內容。現在離開前比對內容，有改就先存。
+  const entryFormSnapshot = () => JSON.stringify([
+    $("e-title")?.value ?? "",
+    Array.from(modal.querySelectorAll(".e-field")).map((input) => input.value),
+    isWeeklyReport ? "" : bodyFormat === "html" ? (window.fieldlogRichEditor?.getHtml($("e-body-rich")) || "") : ($("e-body")?.value ?? ""),
+    $("e-ai-note")?.value ?? "",
+    pendingFolderId === undefined ? "" : String(pendingFolderId),
+  ]);
+  const entryBaseline = entryFormSnapshot();
+  const leaveEntry = async (next = closeEntry) => {
+    if (entryFormSnapshot() !== entryBaseline) {
+      try {
+        await $("e-save").onclick();
+      } catch (error) {
+        showToast("自動儲存失敗，修改仍保留：" + error.message);
+        return;
+      }
+      if (next !== closeEntry) next();
+      return;
+    }
+    next();
+  };
+  $("e-close").onclick = () => leaveEntry();
+  $("e-video").onclick = () => leaveEntry(() => { closeEntry(); startVideo(id); });
+  $("e-photo").onclick = () => leaveEntry(() => { closeEntry(); startPhoto(id); });
   $("e-audio").onclick = () => startAudio(id);
   const fileInput = $("e-file");
   fileInput.onchange = () => {
