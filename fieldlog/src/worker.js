@@ -88,6 +88,10 @@ import {
 } from "./lib/folder-names.js";
 import { normalizeExistingWorkSections } from "./lib/work-sections.js";
 import { createLegacySession, securityHeaders, verifyAccessRequest, verifyLegacySession } from "./lib/access-auth.js";
+import {
+  clearDeviceCookie, createTrustedDevice, currentDeviceId, deviceCookie, deviceLabel, listTrustedDevices,
+  removeTrustedDevice, sessionCookie, SESSION_TTL_SECONDS, useTrustedDevice,
+} from "./lib/trusted-device.js";
 import { ensurePatrolFolder, formatPatrolReport } from "./lib/patrol.js";
 import {
   entrySubtreeIds,
@@ -153,7 +157,7 @@ async function ensureSearchSynonyms(db, timestamp) {
 // 都要跟這個一致（有測試在把關）。/api/config 會把它回給前端，讓前端能自己判斷
 // 「我這份 app.js 是不是舊的」——2026-07-25 花了很久才查出「部署是新的、
 // 瀏覽器跑的是舊的」，就是因為當時沒有任何辦法從畫面上看出版本。
-const UI_VERSION = "269";
+const UI_VERSION = "270";
 
 const AI_DAILY_FREE_NEURONS = 10000;
 // 2026-07-27 長儒確認：這一層跟錢完全無關（在免費額度內，USD 0），拉到跟
@@ -1984,6 +1988,35 @@ async function handleApi(request, env, url, identity = {}) {
     const removed = await db.prepare("DELETE FROM passkeys WHERE id = ?").bind(Number(passkeyMatch[1])).run();
     if (!Number(removed.meta?.changes || 0)) return bad("找不到這個登入裝置", 404);
     await logHistory(db, null, null, "移除 Face ID 登入", `passkey ${passkeyMatch[1]}`);
+    return json({ ok: true });
+  }
+
+  // ---- v270 信任裝置管理：必須已登入；AI（MCP）一律不行 ----
+  if (path === "/trusted-devices" && method === "GET") {
+    if (isMcpCaller(url)) return bad("只有使用者本人可以管理信任裝置", 403);
+    const pinValue = String(env.FIELD_PIN || "").trim();
+    const current = pinValue ? await currentDeviceId(db, pinValue, request) : null;
+    const devices = (await listTrustedDevices(db)).map((d) => ({ ...d, current: Number(d.id) === current }));
+    return json({ devices, current_id: current });
+  }
+  if (path === "/trusted-devices/current" && method === "POST") {
+    // 已登入的裝置事後補「記住這台」（不用登出重來）
+    if (isMcpCaller(url)) return bad("只有使用者本人可以管理信任裝置", 403);
+    const pinValue = String(env.FIELD_PIN || "").trim();
+    if (!pinValue) return bad("尚未設定 FIELD_PIN", 400);
+    if (await currentDeviceId(db, pinValue, request)) return json({ ok: true, already: true });
+    const body = await request.json().catch(() => ({}));
+    const headers = new Headers({ "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+    const token = await createTrustedDevice(db, pinValue, deviceLabel(request, body.device_label));
+    headers.append("set-cookie", deviceCookie(token));
+    await logHistory(db, null, null, "記住這台裝置", deviceLabel(request, body.device_label));
+    return new Response(JSON.stringify({ ok: true }), { headers });
+  }
+  const trustedMatch = path.match(/^\/trusted-devices\/(\d+)$/);
+  if (trustedMatch && method === "DELETE") {
+    if (isMcpCaller(url)) return bad("只有使用者本人可以管理信任裝置", 403);
+    if (!await removeTrustedDevice(db, trustedMatch[1])) return bad("找不到這台裝置", 404);
+    await logHistory(db, null, null, "移除信任裝置", `device ${trustedMatch[1]}`);
     return json({ ok: true });
   }
 
@@ -5600,6 +5633,22 @@ async function noStoreAsset(request, env) {
   return new Response(response.body, { status: response.status, headers });
 }
 
+/** v270 信任裝置補發的 Session／裝置 cookie 掛到回應上（沒有就原樣回傳）。 */
+function withIdentityCookies(response, identity) {
+  if (!identity?.setCookies?.length) return response;
+  const headers = new Headers(response.headers);
+  for (const cookie of identity.setCookies) headers.append("set-cookie", cookie);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+/** v270 登入時勾了「記住這台裝置」→ 建一筆信任裝置並附上 cookie。 */
+async function rememberDeviceIfAsked(env, request, headers, fieldPin, body) {
+  if (body?.remember !== true) return false;
+  const token = await createTrustedDevice(env.DB, fieldPin, deviceLabel(request, body.device_label));
+  headers.append("set-cookie", deviceCookie(token));
+  return true;
+}
+
 function secureResponse(response) {
   const headers = securityHeaders(new Headers(response.headers));
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
@@ -5612,7 +5661,16 @@ async function privateIdentity(request, env, url) {
   if (!pin) return { ok: false, error: "尚未設定 FIELD_PIN 或 Cloudflare Access" };
   if (await verifyLegacySession(request, pin)) return { ok: true, email: "legacy-session" };
   const given = (request.headers.get("x-pin") || url.searchParams.get("pin") || "").trim();
-  return given === pin ? { ok: true, email: "legacy-pin" } : { ok: false, error: "PIN 錯誤或未提供" };
+  if (given === pin) return { ok: true, email: "legacy-pin" };
+  // v270 信任裝置：Session 過期但這台裝置被記住 → 直接補發 Session，不跳登入畫面
+  if (!isMcpCaller(url)) {
+    const device = await useTrustedDevice(env.DB, pin, request);
+    if (device) {
+      const session = await createLegacySession(pin, SESSION_TTL_SECONDS);
+      return { ok: true, email: "trusted-device", setCookies: [sessionCookie(session), deviceCookie(device.token)] };
+    }
+  }
+  return { ok: false, error: "PIN 錯誤或未提供" };
 }
 
 function aiSummaryAgentIdentity(request, env, url) {
@@ -5654,7 +5712,12 @@ async function handleSession(request, env) {
   await ensureSchema(env.DB, now());
   const headers = new Headers({ "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
   if (request.method === "DELETE") {
-    headers.set("set-cookie", "__Host-myw_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict");
+    // 登出＝同時忘記這台裝置（不然下次開啟又會自動登入）
+    const pinForLogout = String(env.FIELD_PIN || "").trim();
+    const deviceId = pinForLogout ? await currentDeviceId(env.DB, pinForLogout, request) : null;
+    if (deviceId) await removeTrustedDevice(env.DB, deviceId);
+    headers.append("set-cookie", "__Host-myw_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict");
+    headers.append("set-cookie", clearDeviceCookie());
     return new Response(JSON.stringify({ ok: true }), { headers });
   }
   if (request.method !== "POST") return bad("只接受 POST", 405);
@@ -5676,9 +5739,10 @@ async function handleSession(request, env) {
     return bad(failures >= 5 ? "登入嘗試過多，已暫時鎖定" : "PIN 錯誤", failures >= 5 ? 429 : 401);
   }
   await env.DB.prepare("DELETE FROM auth_attempts WHERE client_key = ?").bind(clientKey).run();
-  const session = await createLegacySession(fieldPin);
-  headers.set("set-cookie", `__Host-myw_session=${session}; Path=/; Max-Age=43200; HttpOnly; Secure; SameSite=Strict`);
-  return new Response(JSON.stringify({ ok: true, expires_in: 43200 }), { headers });
+  const session = await createLegacySession(fieldPin, SESSION_TTL_SECONDS);
+  headers.append("set-cookie", sessionCookie(session));
+  const remembered = await rememberDeviceIfAsked(env, request, headers, fieldPin, body);
+  return new Response(JSON.stringify({ ok: true, expires_in: SESSION_TTL_SECONDS, remembered }), { headers });
 }
 
 /**
@@ -5718,9 +5782,10 @@ async function handlePasskeyLogin(request, env, url) {
     return bad(`Face ID 登入失敗：${error.message}`, failures >= 8 ? 429 : 401);
   }
   await env.DB.prepare("DELETE FROM auth_attempts WHERE client_key = ?").bind(clientKey).run();
-  const session = await createLegacySession(fieldPin);
-  headers.set("set-cookie", `__Host-myw_session=${session}; Path=/; Max-Age=43200; HttpOnly; Secure; SameSite=Strict`);
-  return new Response(JSON.stringify({ ok: true, expires_in: 43200 }), { headers });
+  const session = await createLegacySession(fieldPin, SESSION_TTL_SECONDS);
+  headers.append("set-cookie", sessionCookie(session));
+  const remembered = await rememberDeviceIfAsked(env, request, headers, fieldPin, body);
+  return new Response(JSON.stringify({ ok: true, expires_in: SESSION_TTL_SECONDS, remembered }), { headers });
 }
 
 const FILENAME_MAINTENANCE_KEY = "maintenance.filename_cleanup";
@@ -5819,7 +5884,7 @@ export default {
     if (url.pathname.startsWith("/wiki/")) {
       const identity = await privateIdentity(request, env, url);
       if (!identity.ok) return secureResponse(bad(identity.error, 401));
-      return secureResponse(await env.ASSETS.fetch(new Request(new URL(url.pathname, url.origin), request)));
+      return withIdentityCookies(secureResponse(await env.ASSETS.fetch(new Request(new URL(url.pathname, url.origin), request))), identity);
     }
     if (NO_CACHE_SHELL_PATHS.has(url.pathname)) {
       return secureResponse(await noStoreAsset(request, env));
@@ -5830,9 +5895,9 @@ export default {
       const identity = aiSummaryAgentIdentity(request, env, url) || await privateIdentity(request, env, url);
       if (!identity.ok) return secureResponse(bad(identity.error, 401));
       try {
-        return secureResponse(await handleApi(request, env, url, identity));
+        return withIdentityCookies(secureResponse(await handleApi(request, env, url, identity)), identity);
       } catch (err) {
-        return secureResponse(bad(`伺服器錯誤：${err.message}`, 500));
+        return withIdentityCookies(secureResponse(bad(`伺服器錯誤：${err.message}`, 500)), identity);
       }
     }
     return secureResponse(await env.ASSETS.fetch(request));

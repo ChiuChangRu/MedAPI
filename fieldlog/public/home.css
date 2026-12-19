@@ -916,6 +916,14 @@ body.home-layout-editing .sketch-canvas { pointer-events: none; }
 /* v246 Face ID 登入 */
 .passkey-settings { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 10px; font-size: 12px; color: var(--text-muted); }
 .passkey-login-btn { width: 100%; margin: 10px 0 4px; min-height: 48px; font-size: 16px; }
+/* v270 信任裝置 */
+.remember-device { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 2px; font-size: 13px; color: var(--text-muted); line-height: 1.4; cursor: pointer; }
+.remember-device input { margin-top: 2px; flex: none; width: 16px; height: 16px; }
+.trusted-devices { margin-top: 10px; font-size: 12px; color: var(--text-muted); }
+.trusted-devices-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.trusted-devices-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+.trusted-devices-list li { display: flex; align-items: center; gap: 8px; }
+.trusted-devices-list .this-device { color: #0f766e; font-weight: 600; }
 
 /* v264 關鍵字目錄：資料夾／關鍵字切換、文字雲、局部關係圖（keyword-directory.js） */
 .dir-mode-toggle { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 999px; overflow: hidden; margin-right: auto; }

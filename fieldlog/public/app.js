@@ -8,7 +8,7 @@ const $ = (id) => document.getElementById(id);
 // 為什麼需要：曾經發生「Cloudflare 部署確認是最新版，但瀏覽器跑的是快取住的舊
 // app.js」，而畫面上完全看不出版本，只能靠反覆試誤。現在啟動時會跟伺服器對版，
 // 不一致就直接在畫面上講，並給一顆按鈕清掉 service worker 與快取。
-const APP_VERSION = "269";
+const APP_VERSION = "270";
 
 // 工作分類是虛擬顯示層；分類內仍採四層知識架構，既有 parent_id 不需改動。
 const MAX_FOLDER_DEPTH = 4;
@@ -828,6 +828,7 @@ function initUsageDetails() {
 function showLogin() {
   hideBootProgress();
   $("login-overlay").classList.add("open");
+  restoreRememberChoice();
   // 支援 Face ID 的裝置顯示登入按鈕；這支裝置註冊過就順手跳出（iOS 要使用者點一下才允許，被擋就維持按鈕）
   passkeySupported().then((ok) => {
     $("btn-passkey-login").hidden = !ok;
@@ -873,6 +874,7 @@ async function passkeyLogin() {
       body: JSON.stringify({
         id: credential.id,
         clientDataJSON: b64u.enc(r.clientDataJSON), authenticatorData: b64u.enc(r.authenticatorData), signature: b64u.enc(r.signature),
+        remember: rememberChoice(),
       }),
     });
     const result = await loginRes.json().catch(() => ({}));
@@ -935,6 +937,68 @@ async function loadPasskeySettings() {
   };
 }
 
+// ---------- v270 信任裝置：記住常用的電腦／手機，不用每 12 小時重打 PIN ----------
+const REMEMBER_PREF = "fieldlog_remember_device";
+function rememberChoice() {
+  const box = $("login-remember");
+  const checked = !!box?.checked;
+  try { localStorage.setItem(REMEMBER_PREF, checked ? "1" : "0"); } catch { /* ignore */ }
+  return checked;
+}
+function restoreRememberChoice() {
+  const box = $("login-remember");
+  if (!box) return;
+  try { box.checked = localStorage.getItem(REMEMBER_PREF) === "1"; } catch { /* ignore */ }
+}
+function formatDeviceTime(iso) {
+  const time = Date.parse(iso || "");
+  if (!time) return "";
+  return new Date(time).toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+async function loadTrustedDeviceSettings() {
+  const box = $("trusted-devices");
+  if (!box) return;
+  let data;
+  try { data = await api("/trusted-devices"); } catch { box.hidden = true; return; }
+  box.hidden = false;
+  const devices = data.devices || [];
+  $("trusted-devices-status").textContent = data.current_id
+    ? `這台已記住（${devices.length} 台）`
+    : devices.length ? `這台未記住（已記住 ${devices.length} 台）` : "尚未記住任何裝置";
+  const trust = $("btn-trust-this-device");
+  trust.hidden = !!data.current_id;
+  trust.onclick = async () => {
+    trust.disabled = true;
+    try {
+      await api("/trusted-devices/current", { method: "POST", body: "{}" });
+      showToast("已記住這台裝置：90 天內有使用就不用再輸入 PIN");
+      await loadTrustedDeviceSettings();
+    } catch (e) { alert(`記住裝置失敗：${e.message}`); } finally { trust.disabled = false; }
+  };
+  const list = $("trusted-devices-list");
+  list.innerHTML = "";
+  for (const device of devices) {
+    const li = document.createElement("li");
+    const name = document.createElement("span");
+    name.textContent = device.label || "裝置";
+    if (device.current) { name.classList.add("this-device"); name.textContent += "（這台）"; }
+    const when = document.createElement("span");
+    when.textContent = `最後使用 ${formatDeviceTime(device.last_used_at)}`;
+    const remove = document.createElement("button");
+    remove.className = "btn small";
+    remove.type = "button";
+    remove.textContent = "移除";
+    remove.onclick = async () => {
+      const warn = device.current ? "移除這台？下次 Session 到期（最多 12 小時）就要重新輸入 PIN。" : `移除「${device.label || "裝置"}」？那台裝置之後要重新輸入 PIN。`;
+      if (!confirm(warn)) return;
+      try { await api(`/trusted-devices/${device.id}`, { method: "DELETE" }); } catch (e) { alert(e.message); }
+      await loadTrustedDeviceSettings();
+    };
+    li.append(name, when, remove);
+    list.append(li);
+  }
+}
+
 async function finishLogin() {
   $("login-pin").value = "";
   const folders = await api("/folders");
@@ -948,7 +1012,7 @@ async function doLogin() {
   try {
     const response = await fetch("/api/session", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ pin: $("login-pin").value.trim() }),
+      body: JSON.stringify({ pin: $("login-pin").value.trim(), remember: rememberChoice() }),
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
@@ -2691,6 +2755,7 @@ function initFolderSuggestions() {
 async function loadRecent() {
   loadFolderSuggestions().catch(() => {});
   loadPasskeySettings().catch(() => {});
+  loadTrustedDeviceSettings().catch(() => {});
   window.loadLabHome?.();
   const entries = await api("/entries/recent?limit=25");
   $("inbox-count").textContent = entries.length ? `（${entries.length}）` : "";

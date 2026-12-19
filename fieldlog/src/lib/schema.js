@@ -243,6 +243,15 @@ export const SCHEMA = [
     kind TEXT NOT NULL,
     expires_at INTEGER NOT NULL
   )`,
+  // v270 信任裝置：只存 token 雜湊（含 PIN），expires_at 是毫秒時間戳，每次使用往後延 90 天
+  `CREATE TABLE IF NOT EXISTS trusted_devices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash TEXT NOT NULL UNIQUE,
+    label TEXT DEFAULT '',
+    created_at TEXT NOT NULL,
+    last_used_at TEXT DEFAULT '',
+    expires_at INTEGER NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS auth_attempts (
     client_key TEXT PRIMARY KEY,
     failures INTEGER DEFAULT 0,
